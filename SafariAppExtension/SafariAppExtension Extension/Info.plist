@@ -47,6 +47,7 @@
 				<string>*.yourict.be</string>
 				<string>*.finbel.intra</string>
 				<string>gcloudbelgium.sharepoint.com</string>
+				<string>fedbe.sharepoint.com</string>
 			</array>
 			<key>Level</key>
 			<string>Some</string>

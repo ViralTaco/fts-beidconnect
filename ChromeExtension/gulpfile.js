@@ -20,14 +20,29 @@ var gulp = require('gulp'),
     jeditor = require('gulp-json-editor'),
     rename = require('gulp-rename');
 
-const ChromeVersion = "1.0.5";
-const EdgeVersion = "1.0.5";
-const FirefoxVersion = "0.0.18";
+const ChromeVersion = "1.0.6";
+const EdgeVersion = "1.0.6";
+const FirefoxVersion = "0.0.19";
 // Safari version is coded inside the \SafariAppExtension\SafariAppExtension Extension\SafariExtensionHandler.mm source file
 
 // https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns
-const AllowedDomains = ['https://*.belgium.be/*', 'https://*.fgov.be/*', 'https://gcloudbelgium.sharepoint.com/*', 'https://*.govshare.fed.be/*', 'https://*.yourict.be/*'];
-const AllowedDomainsWithMinFin = ['https://*.belgium.be/*', 'https://*.fgov.be/*', 'https://gcloudbelgium.sharepoint.com/*', "https://*.finbel.intra/*", 'https://*.govshare.fed.be/*', 'https://*.yourict.be/*'];
+const AllowedDomains = [
+    'https://*.belgium.be/*',
+    'https://*.fgov.be/*',
+    'https://gcloudbelgium.sharepoint.com/*',
+    'https://*.govshare.fed.be/*',
+    'https://*.yourict.be/*',
+    'https://fedbe.sharepoint.com/*',
+];
+const AllowedDomainsWithMinFin = [
+    'https://*.belgium.be/*',
+    'https://*.fgov.be/*',
+    'https://gcloudbelgium.sharepoint.com/*',
+    "https://*.finbel.intra/*",
+    'https://*.govshare.fed.be/*',
+    'https://*.yourict.be/*',
+    'https://fedbe.sharepoint.com/*',
+];
 
 var DestDirectory = "./targetDebug";
 var DestDomains = AllowedDomains;
