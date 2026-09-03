@@ -5,7 +5,7 @@ stages:
 
 srpm:
   stage: source
-  image: fedora:42
+  image: fedora:43
   before_script:
     # Fedora decided that restricting mirrors don't exist :-/
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/yum.repos.d/fedora.repo; cat /etc/yum.repos.d/fedora.repo
@@ -32,7 +32,7 @@ srpm:
 
 .build:fedora: &fedbuild
   stage: binary
-  image: fedora:42
+  image: fedora:44
   dependencies:
     - srpm
   before_script:
@@ -84,7 +84,7 @@ srpm:
 
 .build:ubuntu: &ubbuild
   stage: binary
-  image: ubuntu:latest
+  image: ubuntu:noble-20260217
   dependencies:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
@@ -97,7 +97,7 @@ srpm:
     - if [ ! -z "$http_proxy" ]; then echo "Acquire::http::Proxy \"$http_proxy\";" > /srv/chroot/$CODE/etc/apt/apt.conf.d/99proxy; fi
     - ./linux/deb-cl.pl "$VER" "$CODE" "$SHORT"
   script:
-    - sbuild -n $DASHA -c $CODE-$ARCH-sbuild --arch=$ARCH
+    - sbuild -n $DASHA -c $CODE-$ARCH-sbuild --arch=$ARCH --build-dep-resolver=apt
   after_script:
     - mkdir -p products/deb/$CODE/$ARCH
     - dcmd cp ../*ges products/deb/$CODE/$ARCH
@@ -188,20 +188,6 @@ build:suse_16_0:
 #    REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/16.1/repo/oss
 
 # Fedora
-build:fedora-42-64:
-  <<: *fedbuild
-  variables:
-    VERSION: 42
-    ARCH: x86_64
-    DIST: fedora
-
-build:fedora-42-32:
-  <<: *fedbuild
-  variables:
-    VERSION: 42
-    ARCH: i386
-    DIST: fedora
-
 build:fedora-43-64:
   <<: *fedbuild
   variables:
@@ -328,24 +314,6 @@ build:ubuntu-2510-32:
     CODE: questing
     ARCH: i386
     SHORT: u2510
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    SCRIPT: /usr/share/debootstrap/scripts/gutsy
-
-build:ubuntu-2504-64:
-  <<: *ubbuild
-  variables:
-    CODE: plucky
-    ARCH: amd64
-    SHORT: u2504
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    SCRIPT: /usr/share/debootstrap/scripts/gutsy
-
-build:ubuntu-2504-32:
-  <<: *ubbuild
-  variables:
-    CODE: plucky
-    ARCH: i386
-    SHORT: u2504
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
