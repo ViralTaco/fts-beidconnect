@@ -49,6 +49,8 @@
 				<string>gcloudbelgium.sharepoint.com</string>
 				<string>fedbe.sharepoint.com</string>
 				<string>m365smals.sharepoint.com</string>
+				<string>uatminfinbe.sharepoint.com</string>
+				<string>minfinbe.sharepoint.com</string>
 			</array>
 			<key>Level</key>
 			<string>Some</string>

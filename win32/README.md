@@ -4,21 +4,23 @@ This folder builds the Windows version of the `beidconnect` native
 application (shared source in [../common](../common)) into `beidconnect.exe`
 (x86 and x64) and packages it into the MSI installers used to deploy it.
 
-## Building: `make.bat`
+## Building: `make.ps1`
 
-```
-make.bat [nmake target]
+```powershell
+.\make.ps1 [nmake target] [-Mode Prod|Debug]
 ```
 
-`make.bat` is a thin wrapper that first makes sure a Visual Studio compiler
+(If script execution is blocked: `powershell -ExecutionPolicy Bypass -File .\make.ps1 ...`.)
+
+`make.ps1` is a thin wrapper that first makes sure a Visual Studio compiler
 toolchain is on the `PATH`, then hands off to `nmake` (using [Makefile](Makefile))
 for the actual build:
 
 1. If a Visual Studio developer environment is already active
-   (`%WindowsSdkDir%` is set), it skips straight to the build step.
+   (`$env:WindowsSdkDir` is set), it skips straight to the next step.
 2. Otherwise it probes, **in this order**, for an installed Visual Studio
-   and calls that edition's `VsDevCmd.bat` to set up the compiler
-   environment for the current shell:
+   and loads that edition's `VsDevCmd.bat` environment into the current
+   PowerShell session:
    * Visual Studio "18" (2026) Professional
    * Visual Studio 2022 Professional
    * Visual Studio 2022 Community
@@ -32,10 +34,24 @@ for the actual build:
    `.sln`/`.vcxproj` to build without you having to specify it, and why
    there is one project folder per supported Visual Studio version rather
    than a single shared one.
-3. It then runs `nmake %1`, forwarding whatever argument you passed to
-   `make.bat` straight through as the `nmake` target (e.g. `make.bat`,
-   `make.bat pkg`, `make.bat clean`, `make.bat test` — see the targets in
-   [Makefile](Makefile)).
+3. For the targets that sign (`all`/default, `pkg`, `pkgadmin`) it shows
+   the Visual Studio installation and project folder that will be used,
+   then asks `Build mode: [P]rod / [D]ebug`:
+   * **Debug** (default, Enter / `D`) signs with the self-signed test
+     certificate `bosa_self_signed_test_cert.pfx` (create it once with
+     [create_test_self_signed_cert.ps1](create_test_self_signed_cert.ps1)).
+   * **Prod** (`P`) passes `PRODUCTION=1` to `nmake` to sign with the
+     official BOSA certificate.
+
+   Before building, it checks that the chosen certificate is available
+   (debug: the `.pfx` exists and opens with its password; prod: a valid
+   code-signing certificate matching the Makefile's `/n` subject is in
+   `Cert:\CurrentUser\My`, where `signtool` looks). If not, it prints a
+   message and stops. See [Signing](#signing). `-Mode Prod` /
+   `-Mode Debug` skip the question (e.g. for CI).
+4. It then runs `nmake <target>`, forwarding the target you passed
+   (e.g. `.\make.ps1`, `.\make.ps1 pkg`, `.\make.ps1 clean`,
+   `.\make.ps1 test` — see the targets in [Makefile](Makefile)).
 
 The main targets in [Makefile](Makefile):
 
@@ -45,14 +61,19 @@ The main targets in [Makefile](Makefile):
   (see [Signing](#signing) below), then uses the WiX Toolset
   (`candle`/`light`) to produce the localized MSI installers
   (`beidconnect_<version>[_x64][_nl|_fr|_de].msi`) and signs those too.
-* `pkgadmin` — builds `beidconnect_admin_<version>.msi`, a separate
-  installer package (see `beidconnect_admin.wxs`).
+* `pkgadmin` — builds `beidconnect_admin_<version>.msi` (x86) and
+  `beidconnect_admin_x64_<version>.msi` (x64), a separate installer
+  package (see `beidconnect_admin.wxs`).
 * `pkg-unsigned` — same as `pkg` but skips code signing, for a quick local
   MSI without needing any signing certificate at all.
 * `clean` — removes built binaries, `.wixobj`/`.wixpdb`/`.msi` output.
+  To remove only the packages (`*.msi` and `*.wixpdb`, prod and
+  `NOT_FOR_PROD_`) without touching the binaries, run
+  [cleanup_make.ps1](cleanup_make.ps1) (`-WhatIf` lists them first).
 * `test` — runs `../test/test.py`.
-* `install` / `installadmin` — silently installs the produced MSI via
-  `msiexec`, logging to `install.log`/`installadmin.log`.
+* `install` / `installadmin` / `installadmin-x64` — silently installs the
+  produced MSI via `msiexec`, logging to
+  `install.log`/`installadmin.log`/`installadmin_x64.log`.
 
 ## WiX Toolset (MSI packaging)
 
@@ -75,16 +96,15 @@ per `.wxs` file per architecture:
   (the `-d` flags pass in preprocessor variables like the target platform
   and version, referenced as `$(var.Platform)` etc. inside the `.wxs`).
 * **`light.exe`** links one or more `.wixobj` files into the final
-  `.msi`, pulling in the `WixUtilExtension` (used for the
-  `<util:CloseApplication>` element that prompts to close Internet
-  Explorer during install) and `WixUIExtension` (the `WixUI_Minimal`
+  `.msi`, pulling in the `WixUIExtension` (the `WixUI_Minimal`
   dialog set, plus the license RTF/dialog bitmap under
-  [install](install)) — both ship as part of a normal WiX install, no
+  [install](install)) — it ships as part of a normal WiX install, no
   separate download needed.
 
 `pkg` runs this pair once per language/architecture combination to
 produce the localized `beidconnect_<version>[_x64][_nl|_fr|_de].msi`
-files; `pkgadmin` does the same for the single admin MSI.
+files; `pkgadmin` runs it once per architecture (`-arch x86` / `-arch x64`)
+for the admin MSIs.
 
 **Version and install location matter here**: [Makefile](Makefile) hard-codes
 ```
@@ -106,15 +126,28 @@ else, update the `WIX` variable in [Makefile](Makefile) to match.
 
 Code signing is centralized in one `SIGN` macro at the top of
 [Makefile](Makefile), applied to both `beidconnect.exe` and every MSI
-built by the `pkg`/`pkgadmin` targets. There are two definitions of it in
-the file, and only one is active (uncommented) at a time:
+built by the `pkg`/`pkgadmin` targets. Which certificate it uses is
+chosen by the `PRODUCTION` nmake macro — `make.ps1` sets it from the
+build mode you choose (default: debug):
 
 ```
+!IF "$(PRODUCTION)"=="1"
 SIGN = signtool sign /v /n "<official BOSA code-signing certificate subject>" /fd SHA256 /tr http://rfc3161timestamp.globalsign.com/advanced /td SHA256
-#SIGN = signtool sign /fd SHA256 /a /f <path-to-self-signed-test-cert.pfx> /p <password>
+!ELSE
+SIGN = signtool sign /fd SHA256 /a /f bosa_self_signed_test_cert.pfx /p bosa
+!ENDIF
 ```
 
-* **Official release signing** (the line that is active by default) uses
+When calling `nmake` directly: `nmake PRODUCTION=1 pkg` for prod,
+`nmake pkg` for debug (run `.\create_test_self_signed_cert.ps1` once first).
+
+Every MSI built without `PRODUCTION=1` (debug and `pkg-unsigned`) gets the
+`NOT_FOR_PROD_` prefix, e.g. `NOT_FOR_PROD_beidconnect_x64_<version>.msi`,
+so a test build can't be mistaken for a release. The `install*` targets
+follow the same rule, so they install the debug MSIs unless `PRODUCTION=1`
+is passed.
+
+* **Prod — official release signing** (`PRODUCTION=1`) uses
   `signtool` with `/n "<certificate subject>"` to select the real BOSA
   code-signing certificate by subject name from the machine's certificate
   store (so it only works on a machine that has that certificate
@@ -122,39 +155,69 @@ SIGN = signtool sign /v /n "<official BOSA code-signing certificate subject>" /f
   pipeline), plus an RFC 3161 timestamp so the signature stays valid after
   the certificate itself expires. This is what produces the
   binaries/installers that are actually distributed to end users.
-* **Local/self-signed test signing** (the commented-out line) points
-  `signtool` at a self-signed `.pfx` test certificate on disk instead of
-  the certificate store. Swap which line is commented to use this when
+* **Debug — self-signed test signing** (the default) points
+  `signtool` at the self-signed `bosa_self_signed_test_cert.pfx` in this
+  folder (password `bosa`), instead of the certificate store. Use this when
   building locally without access to the real BOSA certificate — the
   resulting exe/MSI will be signed, but with a certificate Windows does
   not trust by default, so it is only meant for local debugging (you will
   still get a SmartScreen/"unknown publisher" warning unless you also
   trust that test certificate on the test machine). Alternatively, use
-  `make.bat pkg-unsigned` to skip signing altogether for a quick local
+  `.\make.ps1 pkg-unsigned` to skip signing altogether for a quick local
   build.
 
 ### Generating a self-signed test certificate
 
-If you don't already have the `.pfx` referenced by the commented-out
-`SIGN` line, create one with PowerShell (run elevated, since it installs
-into the local machine certificate store):
+A debug build stops with a message if the `.pfx` is missing. Create it with:
 
 ```powershell
-$cert = New-SelfSignedCertificate -DnsName bosa.be -CertStoreLocation cert:\LocalMachine\My -type CodeSigning -FriendlyName "BoSa Test Self Signed Code Signing" -Subject "BoSa Test Self Signed Code Signing"
-$pwd = ConvertTo-SecureString -String "bosa" -Force -AsPlainText
-Export-PfxCertificate -cert $cert -FilePath bosa_self_signed_test_cert.pfx -Password $pwd
+.\create_test_self_signed_cert.ps1          # creates bosa_self_signed_test_cert.pfx if missing
+.\create_test_self_signed_cert.ps1 -Force   # regenerates it
 ```
 
-This creates a code-signing certificate in `cert:\LocalMachine\My` and
-exports it (private key included) to `bosa_self_signed_test_cert.pfx`,
-protected with the password used in the `/p` argument of the `SIGN` line
-above (`bosa` here). Point the commented-out `SIGN` line's `/f` at this
-file's path and uncomment it (commenting out the official-signing line
-instead) to sign local builds with it. Since this certificate isn't
+[create_test_self_signed_cert.ps1](create_test_self_signed_cert.ps1) creates a code-signing certificate
+in the current user's store (no admin rights needed), exports it (private
+key included) to `bosa_self_signed_test_cert.pfx` in this folder with the
+password `bosa` — exactly what the debug `SIGN` line expects — then
+removes it from the store. The `.pfx` is ignored by git (`*.pfx` in
+[.gitignore](../.gitignore)). Since this certificate isn't
 issued by a trusted CA, Windows will still flag anything signed with it
 as untrusted unless you also import it into the test machine's Trusted
 Root/Trusted Publishers store — treat it purely as a local convenience to
 get past `signtool`, not as a way to produce a trusted-looking installer.
+
+#### Creating and installing it manually
+
+If you prefer to create the certificate yourself and keep it installed in
+the machine certificate store, run this in an elevated PowerShell from this
+folder (the file name and password must stay as below, since the debug
+`SIGN` line in [Makefile](Makefile) expects them):
+
+```powershell
+$cert = New-SelfSignedCertificate -DnsName bosa.be -CertStoreLocation cert:\LocalMachine\My -Type CodeSigning -FriendlyName "BoSa Test Self Signed Code Signing" -Subject "BoSa Test Self Signed Code Signing"
+$pwd = ConvertTo-SecureString -String "bosa" -Force -AsPlainText
+Export-PfxCertificate -Cert $cert -FilePath bosa_self_signed_test_cert.pfx -Password $pwd
+```
+
+This creates a code-signing certificate in `cert:\LocalMachine\My` (where
+it stays) and exports it, private key included, to
+`bosa_self_signed_test_cert.pfx` protected with the password `bosa`.
+
+To make a test machine trust files signed with it (no more "unknown
+publisher" warning), import the certificate into the Trusted Root and
+Trusted Publishers stores of that machine (elevated PowerShell). Only the
+public part (`.cer`) is imported there, not the private key — this works
+with a `.pfx` made either by hand or by `create_test_self_signed_cert.ps1`:
+
+```powershell
+$pfx = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new("$PWD\bosa_self_signed_test_cert.pfx", "bosa")
+Export-Certificate -Cert $pfx -FilePath bosa_self_signed_test_cert.cer
+Import-Certificate -FilePath bosa_self_signed_test_cert.cer -CertStoreLocation cert:\LocalMachine\Root
+Import-Certificate -FilePath bosa_self_signed_test_cert.cer -CertStoreLocation cert:\LocalMachine\TrustedPublisher
+```
+
+Only do this on test machines, and remove the certificate from those
+stores (`certlm.msc`) when you no longer need it.
 
 ## Admin installation vs. user-mode installation
 
@@ -165,13 +228,13 @@ different install modes:
 
 | | User mode (`beidconnect.wxs`, `pkg`) | Admin mode (`beidconnect_admin.wxs`, `pkgadmin`) |
 |---|---|---|
-| Output | `beidconnect_<version>[_x64][_nl\|_fr\|_de].msi` | `beidconnect_admin_<version>.msi` |
+| Output | `beidconnect_<version>[_x64][_nl\|_fr\|_de].msi` | `beidconnect_admin[_x64]_<version>.msi` |
 | `InstallScope` | `perUser` | `perMachine` |
 | `InstallPrivileges` | `limited` — no admin rights needed | `elevated` — requires an administrator |
-| Install location | `%LOCALAPPDATA%\BOSA\BeIDConnect` | `Program Files\BOSA\beidconnect` |
-| Native messaging / extension registry keys | `HKCU` (current user only) | `HKLM` (all users on the machine) |
+| Install location | `%LOCALAPPDATA%\BOSA\BeIDConnect` | `Program Files (x86)\BOSA\beidconnect` (x86) / `Program Files\BOSA\beidconnect` (x64) |
+| Native messaging / extension registry keys | `HKCU` (current user only) | `HKLM` (all users on the machine). x86: all keys in `WOW6432Node`. x64: all keys in both the 64-bit view and `WOW6432Node` (Chrome reads the extension key from `WOW6432Node` only, and 32-bit browsers may read native messaging from `WOW6432Node` only) |
 | Binary built from | `Release` configuration | `ReleaseAdmin` configuration |
-| Architectures produced | x86 and x64 | x86 only |
+| Architectures produced | x86 and x64 | x86 and x64 |
 
 Both installers register the same three things — a Chrome Web Store
 force-install policy for the BeIDConnect extension ID, and the native
@@ -223,13 +286,13 @@ differ between versions:
 * [VS_2026/beidconnect.sln](VS_2026/beidconnect.sln) — Visual Studio 2026 ("18")
 
 Open the `.sln` matching the Visual Studio version you have installed —
-the same one `make.bat` would have picked automatically — directly in
+the same one `make.ps1` would have picked automatically — directly in
 Visual Studio to edit, build and debug `beidconnect.exe` without going
-through `make.bat`/`nmake` at all. Each solution exposes the same
+through `make.ps1`/`nmake` at all. Each solution exposes the same
 configurations for both `Win32` and `x64`:
 
 * `Debug` — unoptimized, for stepping through the code in the debugger.
-* `Release` — the configuration `make.bat`/`Makefile` build for normal
+* `Release` — the configuration `make.ps1`/`Makefile` build for normal
   distribution.
 * `ReleaseAdmin` — the variant packaged into the admin installer
   (`pkgadmin`/`beidconnect_admin.wxs`).
@@ -241,7 +304,7 @@ signing steps above are only performed by the `Makefile` targets.
 ## Manually installing/uninstalling a built MSI
 
 To install or uninstall a given MSI directly (e.g. one built with
-`make.bat pkg-unsigned`) with a verbose log for troubleshooting:
+`.\make.ps1 pkg-unsigned`) with a verbose log for troubleshooting:
 
 ```
 msiexec /i beidconnect_x64_<version>.msi /l*v beidconnectinstalllogfile.txt

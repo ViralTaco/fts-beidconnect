@@ -34,6 +34,8 @@ const AllowedDomains = [
     'https://gcloudbelgium.sharepoint.com/*',
     'https://fedbe.sharepoint.com/*',
     'https://m365smals.sharepoint.com/*',
+    'https://uatminfinbe.sharepoint.com/*',
+    'https://minfinbe.sharepoint.com/*'
 ];
 const AllowedDomainsWithMinFin = [
     'https://*.belgium.be/*',
@@ -44,7 +46,10 @@ const AllowedDomainsWithMinFin = [
     'https://gcloudbelgium.sharepoint.com/*',
     'https://fedbe.sharepoint.com/*',
     'https://m365smals.sharepoint.com/*',
+    'https://uatminfinbe.sharepoint.com/*',
+    'https://minfinbe.sharepoint.com/*'
 ];
+// Safari allowed domains are defined inside the SafariAppExtension\SafariAppExtension Extension\Info.plist source file
 
 var DestDirectory = "./targetDebug";
 var DestDomains = AllowedDomains;
