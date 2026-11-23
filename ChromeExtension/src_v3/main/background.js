@@ -54,7 +54,10 @@ function _forward(message) {
             return _reply(tabid, response);
         } else {
             console.log("ERROR " + tabid + ": " + JSON.stringify(chrome.runtime.lastError));
-            if (chrome.runtime.lastError.message && chrome.runtime.lastError.message.indexOf("native messaging host not found") != -1) {
+            if (chrome.runtime.lastError.message &&
+                 (chrome.runtime.lastError.message.indexOf("No such native application") != -1)         // message send by FireFox when the native messaging host is not found
+                 || (chrome.runtime.lastError.message.indexOf("native messaging host not found") != -1) // message sent by Chrome/Edge when the native messaging host is not found
+                ) {
                 message.sendResponse({});
                 return _fail_with(message, "timeout", chrome.runtime.lastError.message);
                 // } else if (chrome.runtime.lastError.message && chrome.runtime.lastError.message.indexOf("native messaging host was disabled") != -1) {
