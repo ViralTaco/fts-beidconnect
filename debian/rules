@@ -7,6 +7,12 @@
 # see FEATURE AREAS in dpkg-buildflags(1)
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
+# Export CC, CXX and PKG_CONFIG for the host architecture, so that
+# linux/Makefile also works when cross-building (sbuild --host=arm64).
+# For native builds these are the usual gcc, g++ and pkg-config.
+DPKG_EXPORT_BUILDTOOLS = 1
+include /usr/share/dpkg/buildtools.mk
+
 # see ENVIRONMENT in dpkg-buildflags(1)
 # package maintainers to append CFLAGS
 export DEB_CFLAGS_MAINT_APPEND  = -Wall -pedantic
