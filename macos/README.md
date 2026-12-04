@@ -67,14 +67,17 @@ file into place rather than use it directly.
   forgets the old `pkgutil` receipt — so re-installing/upgrading starts
   from a clean slate.
 * **`install/scripts/postinstall`** (runs after the binary is copied)
-  first makes sure the `NativeMessagingHosts` folders under
-  `~/Library/Application Support/` exist for Google Chrome, Chrome Beta,
-  Chromium, Firefox and Microsoft Edge (creating whichever are missing),
-  then runs `beidconnect -setup` to generate the
-  `be.bosa.beidconnect.json` native messaging manifest for Chrome and
-  Firefox, and finally copies the Chrome-flavored manifest into the
-  Chromium/Chrome Beta/Edge folders too, since those browsers use the
-  same native messaging manifest format as Chrome.
+  runs `beidconnect -setup` to generate the `be.bosa.beidconnect.json`
+  native messaging manifests (Chrome and Firefox flavors) in a temporary
+  folder, then copies them into the `NativeMessagingHosts` folder under
+  `~/Library/Application Support/` of Google Chrome, Chrome Beta,
+  Chromium, Microsoft Edge (Chrome flavor) and Firefox (Firefox flavor),
+  creating the folders when missing. Each browser is best effort: a
+  folder that cannot be created or written (e.g. `mkdir` refused with
+  "Operation not permitted" by macOS privacy protection or security
+  software) is logged and skipped. The script only fails when the
+  manifests cannot be generated or could not be installed for any
+  browser.
 * **`install/uninstallscripts/postinstall`** is the script actually run
   by the separate, payload-less **uninstall** package — despite the
   `pkgbuild`-mandated filename `postinstall`, its job here is to remove

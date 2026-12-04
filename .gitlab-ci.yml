@@ -5,13 +5,21 @@ stages:
 
 srpm:
   stage: source
-  image: fedora:43
+  # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+  image: fedora:45
+  variables:
+    GIT_DEPTH: "0"
   before_script:
     # Fedora decided that restricting mirrors don't exist :-/
-    - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/yum.repos.d/fedora.repo; cat /etc/yum.repos.d/fedora.repo
-    - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' /etc/yum.repos.d/fedora-updates.repo; cat /etc/yum.repos.d/fedora-updates.repo
+    # The distro repo files live in /etc/yum.repos.d up to Fedora 44 and in /usr/share/dnf5/repos.d
+    # from Fedora 45 (RelocateRpmRepoConfigsToUsr); use whichever holds them. Editing the /usr copy
+    # is fine here: the container is thrown away and fedora-repos is not upgraded during the job.
+    - REPODIR=$(for d in /etc/yum.repos.d /usr/share/dnf5/repos.d; do [ -f $d/fedora.repo ] && echo $d && break; done); test -n "$REPODIR" || { echo "fedora.repo not found" >&2; exit 1; }
+    - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' $REPODIR/fedora.repo; cat $REPODIR/fedora.repo
+    - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' $REPODIR/fedora-updates.repo; cat $REPODIR/fedora-updates.repo
     - dnf install -y git rpm-build rpmdevtools
     - rpmdev-setuptree
+    - git describe --tag
     - VER=$(git describe --tag | sed -e 's/-/./g')
     - mkdir -p products/tar
     - git archive --prefix=beidconnect-$VER/ -o products/tar/beidconnect-$VER.tar.gz origin/$CI_COMMIT_REF_NAME
@@ -32,13 +40,18 @@ srpm:
 
 .build:fedora: &fedbuild
   stage: binary
-  image: fedora:44
+  # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+  image: fedora:45
   dependencies:
     - srpm
   before_script:
     # Fedora decided that restricting mirrors don't exist :-/
-    - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/yum.repos.d/fedora.repo; cat /etc/yum.repos.d/fedora.repo
-    - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' /etc/yum.repos.d/fedora-updates.repo; cat /etc/yum.repos.d/fedora-updates.repo
+    # The distro repo files live in /etc/yum.repos.d up to Fedora 44 and in /usr/share/dnf5/repos.d
+    # from Fedora 45 (RelocateRpmRepoConfigsToUsr); use whichever holds them. Editing the /usr copy
+    # is fine here: the container is thrown away and fedora-repos is not upgraded during the job.
+    - REPODIR=$(for d in /etc/yum.repos.d /usr/share/dnf5/repos.d; do [ -f $d/fedora.repo ] && echo $d && break; done); test -n "$REPODIR" || { echo "fedora.repo not found" >&2; exit 1; }
+    - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' $REPODIR/fedora.repo; cat $REPODIR/fedora.repo
+    - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' $REPODIR/fedora-updates.repo; cat $REPODIR/fedora-updates.repo
     - dnf -y install mock git rpm-build rpmdevtools
     - VER=$(cat products/version)
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/mock/templates/fedora-branched.tpl
@@ -57,13 +70,19 @@ srpm:
 
 .build:deb: &debuild
   stage: binary
+  # Rolling tag: follows the current Debian stable (13 trixie: released 2025-08-09, EOL expected 2028-08 / LTS 2030-06-30)
   image: debian/buildd:stable
   dependencies:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
   before_script:
     - apt-get update; apt-get -y install devscripts dpkg-dev git debhelper sbuild zstd schroot debootstrap
-    - sbuild-createchroot --arch=$ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT
+    # ARCH is the package architecture. Optional BUILD_ARCH (default: ARCH) is the chroot
+    # architecture; when it differs from ARCH, the package is cross-built (no emulation).
+    - BUILD_ARCH=${BUILD_ARCH:-$ARCH}
+    - if [ "$BUILD_ARCH" = "$ARCH" ]; then SBUILD_ARCH="--arch=$ARCH"; else SBUILD_ARCH="--build=$BUILD_ARCH --host=$ARCH"; fi
+    - sbuild-createchroot --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT
+    - sh linux/sbuild-cross-sources.sh /srv/chroot/$CODE "$BUILD_ARCH" "$ARCH" "$HOST_MIRROR"
     - VER=$(cat products/version)
     - if [ $ARCH = "i386" ]; then DASHA="-A -s"; else DASHA="--no-arch-all --no-source"; fi
     - export DASHA
@@ -71,7 +90,7 @@ srpm:
     - ./linux/deb-cl.pl "$VER" "$CODE" "$SHORT"
     - apt-get -y install libboost-dev libpcsclite-dev pkg-config
   script:
-    - sbuild -n $DASHA -c $CODE-$ARCH-sbuild --arch=$ARCH
+    - sbuild -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH
   after_script:
     - mkdir -p products/deb/$CODE/$ARCH
     - dcmd cp ../*ges products/deb/$CODE/$ARCH
@@ -84,20 +103,35 @@ srpm:
 
 .build:ubuntu: &ubbuild
   stage: binary
-  image: ubuntu:noble-20260217
+  # Ubuntu 26.10: released 2026-10-15, EOL expected 2027-07
+  image: ubuntu:26.10
   dependencies:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
   before_script:
     - apt-get update; apt-get -y install devscripts dpkg-dev git debhelper zstd sbuild schroot debootstrap
-    - sbuild-createchroot --arch=$ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT
+    # ARCH is the package architecture. Optional BUILD_ARCH (default: ARCH) is the chroot
+    # architecture; when it differs from ARCH, the package is cross-built (no emulation).
+    # Optional HOST_MIRROR serves ARCH when MIRROR does not (Ubuntu ports).
+    - BUILD_ARCH=${BUILD_ARCH:-$ARCH}
+    - if [ "$BUILD_ARCH" = "$ARCH" ]; then SBUILD_ARCH="--arch=$ARCH"; else SBUILD_ARCH="--build=$BUILD_ARCH --host=$ARCH"; fi
+    - |
+      if [ "$CODE" = "stonking" ]; then
+        sed -i 's|^[[:space:]]*setup_proc_symlink$|mkdir -p "$TARGET/proc"; mount -t proc proc "$TARGET/proc"; umount_on_exit /proc|' "$SCRIPT"
+      fi
+      sbuild-createchroot --chroot-mode=schroot --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT || {
+        cat /srv/chroot/$CODE/debootstrap/debootstrap.log
+        exit 1
+      }
+    - sh linux/sbuild-cross-sources.sh /srv/chroot/$CODE "$BUILD_ARCH" "$ARCH" "$HOST_MIRROR"
     - VER=$(cat products/version)
     - if [ $ARCH = "i386" ]; then DASHA="-A -s"; else DASHA="--no-arch-all --no-source"; fi
     - export DASHA
     - if [ ! -z "$http_proxy" ]; then echo "Acquire::http::Proxy \"$http_proxy\";" > /srv/chroot/$CODE/etc/apt/apt.conf.d/99proxy; fi
     - ./linux/deb-cl.pl "$VER" "$CODE" "$SHORT"
+    - apt-get -y install libboost-dev libpcsclite-dev pkg-config
   script:
-    - sbuild -n $DASHA -c $CODE-$ARCH-sbuild --arch=$ARCH --build-dep-resolver=apt
+    - sbuild --chroot-mode=schroot -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH --build-dep-resolver=apt
   after_script:
     - mkdir -p products/deb/$CODE/$ARCH
     - dcmd cp ../*ges products/deb/$CODE/$ARCH
@@ -125,6 +159,7 @@ srpm:
     - zypper --non-interactive install -t pattern devel_C_C++
     - zypper --non-interactive install -t pattern devel_perl
     - zypper --non-interactive install build perl-XML-XPath perl-libwww-perl perl-LWP-Protocol-https hostname cpio zstd
+    - zypper --non-interactive install pcsc-lite-devel boost-devel gcc-c++
     - export HTTPS_PROXY=${https_proxy}
     - export HTTP_PROXY=${http_proxy}
     - build --no-checks --clean -debug --dist $DVER --repo $REPO --define "revision $VERSHORT" --define "version $VER" products/srpm/beidconnect-*.src.rpm
@@ -132,7 +167,6 @@ srpm:
   after_script:
     - mkdir -p products/$DIST-$DVER-$ARCH
     - mv /var/tmp/build-root/home/abuild/rpmbuild/RPMS/*/*rpm products/$DIST-$DVER-$ARCH/
-  allow_failure: true
   artifacts:
     name: "beidconnect-build-$DIST-$DVER-$ARCH"
     paths:
@@ -144,6 +178,7 @@ srpm:
   extends: .build-suse-base
   variables:
     ARCH_TAG: x86
+  # Rolling release: no EOL
   image: opensuse/tumbleweed:latest
 
 .build-suse-x86: &build-suse-x86
@@ -155,6 +190,7 @@ srpm:
     - srpm
 
 # openSUSE
+
 # build:suse_tumbleweed:
 #   <<: *build-suse-x86
 #   variables:
@@ -163,31 +199,29 @@ srpm:
 #     ARCH: x86_64
 #     REPO: https://ftp.halifax.rwth-aachen.de/opensuse/tumbleweed/repo/oss/
 
-build:suse_15_6:
-  <<: *build-suse-x86
-  variables:
-    DIST: opensuse
-    DVER: "sl15.6"
-    ARCH: x86_64
-    REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/15.6/repo/oss
-
+# openSUSE Leap 16.0: released 2025-10-01, EOL expected 2027-10-31
 build:suse_16_0:
   <<: *build-suse-x86
   variables:
     DIST: opensuse
-    DVER: "sl16.0"
+    DVER: "leap-16.0"
     ARCH: x86_64
+    BUILD_EXTRA_PACKS: python313-base
     REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/16.0/repo/oss
 
-#build:suse_16_1:
-#  <<: *build-suse-x86
-#  variables:
-#    DIST: opensuse
-#    DVER: "sl16.1"
-#    ARCH: x86_64
-#    REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/16.1/repo/oss
+# openSUSE Leap 16.1: released 2026-11-03, EOL expected ~2028-10
+build:suse_16_1:
+  <<: *build-suse-x86
+  variables:
+    DIST: opensuse
+    DVER: "leap-16.1"
+    ARCH: x86_64
+    BUILD_EXTRA_PACKS: python313-base
+    REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/16.1/repo/oss
 
 # Fedora
+
+# Fedora 43: released 2025-10-28, EOL expected ~2026-12-09
 build:fedora-43-64:
   <<: *fedbuild
   variables:
@@ -195,6 +229,7 @@ build:fedora-43-64:
     ARCH: x86_64
     DIST: fedora
 
+# Fedora 43: released 2025-10-28, EOL expected ~2026-12-09
 build:fedora-43-32:
   <<: *fedbuild
   variables:
@@ -202,6 +237,7 @@ build:fedora-43-32:
     ARCH: i386
     DIST: fedora
 
+# Fedora 44: released 2026-04-28, EOL expected ~2027-06 (4 weeks after Fedora 46)
 build:fedora-44-64:
   <<: *fedbuild
   variables:
@@ -209,6 +245,7 @@ build:fedora-44-64:
     ARCH: x86_64
     DIST: fedora
 
+# Fedora 44: released 2026-04-28, EOL expected ~2027-06 (4 weeks after Fedora 46)
 build:fedora-44-32:
   <<: *fedbuild
   variables:
@@ -216,7 +253,25 @@ build:fedora-44-32:
     ARCH: i386
     DIST: fedora
 
+# Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+build:fedora-45-64:
+  <<: *fedbuild
+  variables:
+    VERSION: 45
+    ARCH: x86_64
+    DIST: fedora
+
+# Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+build:fedora-45-32:
+  <<: *fedbuild
+  variables:
+    VERSION: 45
+    ARCH: i386
+    DIST: fedora
+
 # centos
+
+# CentOS Stream 9: released 2021-12-03, EOL expected 2027-05-31
 build:centos-stream-9-64:
   <<: *fedbuild
   variables:
@@ -224,6 +279,7 @@ build:centos-stream-9-64:
     ARCH: x86_64
     DIST: centos-stream
 
+# CentOS Stream 10: released 2024-12-12, EOL expected 2030-05-31
 build:centos-stream-10-64:
   <<: *fedbuild
   variables:
@@ -232,6 +288,8 @@ build:centos-stream-10-64:
     DIST: centos-stream
 
 # debian
+
+# Debian 13 trixie: released 2025-08-09, EOL expected 2028-08 (LTS until 2030-06-30)
 build:debian-13-32:
   <<: *debuild
   variables:
@@ -240,6 +298,7 @@ build:debian-13-32:
     ARCH: i386
     MIRROR: http://deb.debian.org/debian
 
+# Debian 13 trixie: released 2025-08-09, EOL expected 2028-08 (LTS until 2030-06-30)
 build:debian-13-64:
   <<: *debuild
   variables:
@@ -248,6 +307,17 @@ build:debian-13-64:
     ARCH: amd64
     MIRROR: http://deb.debian.org/debian
 
+# Debian 13 trixie: released 2025-08-09, EOL expected 2028-08 (LTS until 2030-06-30)
+build:debian-13-arm64:
+  <<: *debuild
+  variables:
+    CODE: trixie
+    SHORT: deb13
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    MIRROR: http://deb.debian.org/debian
+
+# Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
 build:debian-12-32:
   <<: *debuild
   variables:
@@ -256,6 +326,7 @@ build:debian-12-32:
     ARCH: i386
     MIRROR: http://deb.debian.org/debian
 
+# Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
 build:debian-12-64:
   <<: *debuild
   variables:
@@ -264,6 +335,17 @@ build:debian-12-64:
     ARCH: amd64
     MIRROR: http://deb.debian.org/debian
 
+# Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
+build:debian-12-arm64:
+  <<: *debuild
+  variables:
+    CODE: bookworm
+    SHORT: deb12
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    MIRROR: http://deb.debian.org/debian
+
+# Debian 11 bullseye: released 2021-08-14, IS EOL since 2026-08-31 (LTS ended)
 build:debian-11-32:
   <<: *debuild
   variables:
@@ -272,6 +354,7 @@ build:debian-11-32:
     ARCH: i386
     MIRROR: http://deb.debian.org/debian
 
+# Debian 11 bullseye: released 2021-08-14, IS EOL since 2026-08-31 (LTS ended)
 build:debian-11-64:
   <<: *debuild
   variables:
@@ -281,6 +364,40 @@ build:debian-11-64:
     MIRROR: http://deb.debian.org/debian
 
 # ubuntu
+
+# Ubuntu 26.10 stonking: released 2026-10-15, EOL expected 2027-07
+build:ubuntu-2610-64:
+  <<: *ubbuild
+  variables:
+    CODE: stonking
+    ARCH: amd64
+    SHORT: u2610
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 26.10 stonking: released 2026-10-15, EOL expected 2027-07
+build:ubuntu-2610-arm64:
+  <<: *ubbuild
+  variables:
+    CODE: stonking
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    SHORT: u2610
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 26.10 stonking: released 2026-10-15, EOL expected 2027-07
+build:ubuntu-2610-32:
+  <<: *ubbuild
+  variables:
+    CODE: stonking
+    ARCH: i386
+    SHORT: u2610
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
 build:ubuntu-2604-64:
   <<: *ubbuild
   variables:
@@ -290,6 +407,19 @@ build:ubuntu-2604-64:
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
+# Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
+build:ubuntu-2604-arm64:
+  <<: *ubbuild
+  variables:
+    CODE: resolute
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    SHORT: u2604
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
 build:ubuntu-2604-32:
   <<: *ubbuild
   variables:
@@ -299,24 +429,7 @@ build:ubuntu-2604-32:
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
-build:ubuntu-2510-64:
-  <<: *ubbuild
-  variables:
-    CODE: questing
-    ARCH: amd64
-    SHORT: u2510
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    SCRIPT: /usr/share/debootstrap/scripts/gutsy
-
-build:ubuntu-2510-32:
-  <<: *ubbuild
-  variables:
-    CODE: questing
-    ARCH: i386
-    SHORT: u2510
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    SCRIPT: /usr/share/debootstrap/scripts/gutsy
-
+# Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
 build:ubuntu-2404-64:
   <<: *ubbuild
   variables:
@@ -326,6 +439,19 @@ build:ubuntu-2404-64:
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
+# Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
+build:ubuntu-2404-arm64:
+  <<: *ubbuild
+  variables:
+    CODE: noble
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    SHORT: u2404
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
 build:ubuntu-2404-32:
   <<: *ubbuild
   variables:
@@ -335,6 +461,7 @@ build:ubuntu-2404-32:
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
+# Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
 build:ubuntu-2204-64:
   <<: *ubbuild
   variables:
@@ -344,6 +471,19 @@ build:ubuntu-2204-64:
     MIRROR: http://archive.ubuntu.com/ubuntu
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
+# Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
+build:ubuntu-2204-arm64:
+  <<: *ubbuild
+  variables:
+    CODE: jammy
+    ARCH: arm64
+    BUILD_ARCH: amd64
+    SHORT: u2204
+    MIRROR: http://archive.ubuntu.com/ubuntu
+    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    SCRIPT: /usr/share/debootstrap/scripts/gutsy
+
+# Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
 build:ubuntu-2204-32:
   <<: *ubbuild
   variables:
@@ -355,7 +495,8 @@ build:ubuntu-2204-32:
 
 allbinaries:
   stage: allbinaries
-  image: fedora:40
+  # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+  image: fedora:45
   script:
     - echo Gen
   artifacts:

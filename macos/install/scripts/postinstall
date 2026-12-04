@@ -3,165 +3,96 @@
 #  postinstall
 #  beidconnect
 #
+#  Generates the native messaging host manifests and copies them into the
+#  NativeMessagingHosts folder of every supported browser.
+#  Each browser is handled independently: a browser folder that cannot be
+#  created or written (browser not installed, folder protected by macOS
+#  privacy protection or by security software, ...) is reported and skipped,
+#  it does not make the whole installation fail.
+#  The installation only fails if the manifests cannot be generated or if
+#  they could not be installed for a single browser.
 
 APPLICATIONPATH="$HOME/Applications"
 APPLICATIONSUPPORTPATH="$HOME/Library/Application Support"
 BEIDCONNECT="$APPLICATIONPATH/BeIDConnect"
+MANIFEST_NAME="be.bosa.beidconnect.json"
 
-# check the Appplications folder (probaly not necessary but in cas of :-)
+# check the Applications folder
 if [ ! -w "$APPLICATIONPATH" ]; then
     echo "no write access to $APPLICATIONPATH folder"
-    exit -1;
+    exit 1
 fi
 echo "$APPLICATIONPATH folder OK"
 
-# check the Appplication Support folder
+if [ ! -x "$BEIDCONNECT" ]; then
+    echo "$BEIDCONNECT not found"
+    exit 1
+fi
+
+# check the Application Support folder
 if [ ! -w "$APPLICATIONSUPPORTPATH" ]; then
     echo "no write access to $APPLICATIONSUPPORTPATH folder"
-    exit -1;
+    exit 1
 fi
 echo "$APPLICATIONSUPPORTPATH folder OK"
 
-# check the google chrome folders
-GOOGLE_PATH="$APPLICATIONSUPPORTPATH/Google"
-GOOGLECHROME_PATH="$GOOGLE_PATH/Chrome"
-CHROME_EXTENSION_PATH="$GOOGLECHROME_PATH/NativeMessagingHosts"
-GOOGLECHROME_BETA_PATH="$GOOGLE_PATH/Chrome Beta"
-CHROME_BETA_EXTENSION_PATH="$GOOGLECHROME_BETA_PATH/NativeMessagingHosts"
+# Generate the manifests in a temporary folder, independent of any browser folder
+TMPDIR_SETUP=$(mktemp -d "${TMPDIR:-/tmp}/beidconnect.XXXXXX")
+if [ -z "$TMPDIR_SETUP" ] || [ ! -d "$TMPDIR_SETUP" ]; then
+    echo "unable to create a temporary folder"
+    exit 1
+fi
+trap 'rm -rf "$TMPDIR_SETUP"' EXIT
+mkdir "$TMPDIR_SETUP/chrome" "$TMPDIR_SETUP/firefox"
 
-if [ ! -e "$GOOGLE_PATH" ]; then
-    echo "Creating $GOOGLE_PATH folder"
-    mkdir "$GOOGLE_PATH"
-fi
-if [ ! -w "$GOOGLE_PATH" ]; then
-    echo "no write access to $GOOGLE_PATH folder"
-    exit -1
-fi
-echo "$GOOGLE_PATH folder OK"
-if [ ! -e "$GOOGLECHROME_PATH" ]; then
-    echo "Creating $GOOGLECHROME_PATH folder"
-    mkdir "$GOOGLECHROME_PATH"
-fi
-if [ ! -w "$GOOGLECHROME_PATH" ]; then
-    echo "no write access to $GOOGLECHROME_PATH folder"
-    exit -1
-fi
-echo "$GOOGLECHROME_PATH folder OK"
-if [ ! -e "$CHROME_EXTENSION_PATH" ]; then
-    echo "Creating $CHROME_EXTENSION_PATH folder"
-    mkdir "$CHROME_EXTENSION_PATH"
-fi
-if [ ! -w "$CHROME_EXTENSION_PATH" ]; then
-    echo "no write access to $CHROME_EXTENSION_PATH folder"
-    exit -1
-fi
-echo "$CHROME_EXTENSION_PATH folder OK"
+"$BEIDCONNECT" -setup "$APPLICATIONPATH" "$TMPDIR_SETUP/chrome" "$TMPDIR_SETUP/firefox"
 
-# handle Google Chrome Beta, but do not report an error if no access
-if [ ! -e "$GOOGLECHROME_BETA_PATH" ]; then
-    echo "Creating $GOOGLECHROME_BETA_PATH folder"
-    mkdir "$GOOGLECHROME_BETA_PATH"
+CHROME_CONFIG_FILE="$TMPDIR_SETUP/chrome/$MANIFEST_NAME"
+FIREFOX_CONFIG_FILE="$TMPDIR_SETUP/firefox/$MANIFEST_NAME"
+if [ ! -s "$CHROME_CONFIG_FILE" ]; then
+    echo "Chrome configuration file could not be generated"
+    exit 1
 fi
-if [ ! -w "$GOOGLECHROME_BETA_PATH" ]; then
-    echo "no write access to $GOOGLECHROME_BETA_PATH folder"
-else
-    if [ ! -e "$CHROME_BETA_EXTENSION_PATH" ]; then
-        echo "Creating $CHROME_BETA_EXTENSION_PATH folder"
-        mkdir "$CHROME_BETA_EXTENSION_PATH"
+if [ ! -s "$FIREFOX_CONFIG_FILE" ]; then
+    echo "Firefox configuration file could not be generated"
+    exit 1
+fi
+echo "configuration files generated"
+
+INSTALLED=0
+
+# install_manifest <browser name> <browser folder> <manifest file>
+# Creates <browser folder>/NativeMessagingHosts if needed and copies the
+# manifest in it. Never fails the installation, only reports.
+install_manifest() {
+    BROWSER_NAME="$1"
+    BROWSER_PATH="$2"
+    MANIFEST="$3"
+    HOSTS_PATH="$BROWSER_PATH/NativeMessagingHosts"
+
+    if ! mkdir -p "$HOSTS_PATH" 2>&1; then
+        echo "$BROWSER_NAME: unable to create $HOSTS_PATH folder, skipped"
+        return 0
     fi
-fi
+    if ! cp "$MANIFEST" "$HOSTS_PATH/$MANIFEST_NAME" 2>&1; then
+        echo "$BROWSER_NAME: unable to write $HOSTS_PATH/$MANIFEST_NAME, skipped"
+        return 0
+    fi
+    echo "$BROWSER_NAME: $HOSTS_PATH/$MANIFEST_NAME OK"
+    INSTALLED=$((INSTALLED + 1))
+    return 0
+}
 
-# check the chromium folders
-CHROMIUM_PATH="$APPLICATIONSUPPORTPATH/Chromium"
-CHROMIUM_EXTENSION_PATH="$CHROMIUM_PATH/NativeMessagingHosts"
+install_manifest "Google Chrome"      "$APPLICATIONSUPPORTPATH/Google/Chrome"      "$CHROME_CONFIG_FILE"
+install_manifest "Google Chrome Beta" "$APPLICATIONSUPPORTPATH/Google/Chrome Beta" "$CHROME_CONFIG_FILE"
+install_manifest "Chromium"           "$APPLICATIONSUPPORTPATH/Chromium"           "$CHROME_CONFIG_FILE"
+install_manifest "Microsoft Edge"     "$APPLICATIONSUPPORTPATH/Microsoft Edge"     "$CHROME_CONFIG_FILE"
+install_manifest "Firefox"            "$APPLICATIONSUPPORTPATH/Mozilla"            "$FIREFOX_CONFIG_FILE"
 
-if [ ! -e "$CHROMIUM_PATH" ]; then
-    echo "Creating $CHROMIUM_PATH folder"
-    mkdir "$CHROMIUM_PATH"
+if [ "$INSTALLED" -eq 0 ]; then
+    echo "the native messaging manifest could not be installed for any browser"
+    exit 1
 fi
-if [ ! -w "$CHROMIUM_PATH" ];
-then
-    echo "no write access to $CHROMIUM_PATH folder"
-    exit -1
-fi
-echo "$CHROMIUM_PATH folder OK"
-if [ ! -e "$CHROMIUM_EXTENSION_PATH" ]; then
-    echo "Creating $CHROMIUM_EXTENSION_PATH folder"
-    mkdir "$CHROMIUM_EXTENSION_PATH"
-fi
-if [ ! -w "$CHROMIUM_EXTENSION_PATH" ]; then
-    echo "no write access to $CHROMIUM_EXTENSION_PATH folder"
-    exit -1
-fi
-echo "$CHROMIUM_EXTENSION_PATH folder OK"
-
-# check the Firefox folders
-FIREFOX_PATH="$APPLICATIONSUPPORTPATH/Mozilla"
-FIREFOX_EXTENSION_PATH="$FIREFOX_PATH/NativeMessagingHosts"
-
-if [ ! -e "$FIREFOX_PATH" ]; then
-    echo "Creating $FIREFOX_PATH folder"
-    mkdir "$FIREFOX_PATH"
-fi
-if [ ! -w "$FIREFOX_PATH" ]; then
-    echo "no write access to $FIREFOX_PATH folder"
-    exit -1;
-fi
-echo "$FIREFOX_PATH folder OK"
-if [ ! -e "$FIREFOX_EXTENSION_PATH" ]; then
-    echo "Creating $FIREFOX_EXTENSION_PATH folder"
-    mkdir "$FIREFOX_EXTENSION_PATH"
-fi
-if [ ! -w "$FIREFOX_EXTENSION_PATH" ]; then
-    echo "no write access to $FIREFOX_EXTENSION_PATH folder"
-    exit -1;
-fi
-echo "$FIREFOX_EXTENSION_PATH folder OK"
-
-# check the Microsoft Edge folders
-EDGE_PATH="$APPLICATIONSUPPORTPATH/Microsoft Edge"
-EDGE_EXTENSION_PATH="$EDGE_PATH/NativeMessagingHosts"
-
-if [ ! -e "$EDGE_PATH" ]; then
-    echo "Creating $EDGE_PATH folder"
-    mkdir "$EDGE_PATH"
-fi
-if [ ! -w "$EDGE_PATH" ]; then
-    echo "no write access to $EDGE_PATH folder"
-    exit -1
-fi
-echo "$EDGE_PATH folder OK"
-if [ ! -e "$EDGE_EXTENSION_PATH" ]; then
-    echo "Creating $EDGE_EXTENSION_PATH folder"
-    mkdir "$EDGE_EXTENSION_PATH"
-fi
-if [ ! -w "$EDGE_EXTENSION_PATH" ]; then
-    echo "no write access to $EDGE_EXTENSION_PATH folder"
-    exit -1
-fi
-echo "$EDGE_EXTENSION_PATH folder OK"
-
-# All folder should exist, and we should have write access to them
-
-# Run BeidConnect to generate the be.bosa.beidconnect.json files
-test -e $BEIDCONNECT && $BEIDCONNECT -setup "$APPLICATIONPATH" "$CHROME_EXTENSION_PATH" "$FIREFOX_EXTENSION_PATH"
-
-CHROME_CONFIG_FILE="$CHROME_EXTENSION_PATH/be.bosa.beidconnect.json"
-FIREFOX_CONFIG_FILE="$FIREFOX_EXTENSION_PATH/be.bosa.beidconnect.json"
-if [ ! -e "$CHROME_CONFIG_FILE" ]; then
-    echo "$CHROME_CONFIG_FILE Chrome configuration file not found!"
-    exit -1
-fi
-echo "$CHROME_CONFIG_FILE file OK"
-if [ ! -e "$FIREFOX_CONFIG_FILE" ]; then
-    echo "$FIREFOX_CONFIG_FILE Firefox configuration file not found!"
-    exit -1
-fi
-echo "$FIREFOX_CONFIG_FILE file OK"
-
-# Copy configuration files for compatible browsers
-cp "$CHROME_CONFIG_FILE" "$CHROMIUM_EXTENSION_PATH/"
-test -e "$CHROME_BETA_EXTENSION_PATH" && cp "$CHROME_CONFIG_FILE" "$CHROME_BETA_EXTENSION_PATH/"
-cp "$CHROME_CONFIG_FILE" "$EDGE_EXTENSION_PATH/"
+echo "native messaging manifest installed for $INSTALLED browser(s)"
 
 exit 0

@@ -36,6 +36,9 @@ BEIDCONNECT_VS_PROJECTPATH=VS_2019
 SOLUTION = $(BEIDCONNECT_VS_PROJECTPATH)\BeIDConnect.sln
 PROGRAM = $(BEIDCONNECT_VS_PROJECTPATH)\Release\beidconnect.exe
 PROGRAM_X64 = $(BEIDCONNECT_VS_PROJECTPATH)\x64\Release\beidconnect.exe
+# Admin builds packaged by beidconnect_admin.wxs
+PROGRAM_ADMIN = $(BEIDCONNECT_VS_PROJECTPATH)\ReleaseAdmin\beidconnect.exe
+PROGRAM_ADMIN_X64 = $(BEIDCONNECT_VS_PROJECTPATH)\x64\ReleaseAdmin\beidconnect.exe
 BINARIES = $(BEIDCONNECT_VS_PROJECTPATH)\Release
 INSTALL_PRODUCT = $(MSI_PREFIX)beidconnect_$(VERSION).msi
 INSTALL_PRODUCT_NL = $(MSI_PREFIX)beidconnect_$(VERSION)_nl.msi
@@ -83,7 +86,8 @@ pkg: binaries
 	$(SIGN) $(INSTALL_PRODUCT_x64_DE)
    
 pkgadmin: binaries
-#$(SIGN) $(PROGRAM)
+	$(SIGN) $(PROGRAM_ADMIN)
+	$(SIGN) $(PROGRAM_ADMIN_X64)
 	"$(WIX)\bin\candle.exe" beidconnect_admin.wxs -dVERSION=$(VERSION) -dBEIDCONNECT_VS_PROJECTPATH=$(BEIDCONNECT_VS_PROJECTPATH) -arch x86
 	"$(WIX)\bin\light.exe" -out $(INSTALL_ADMIN_PRODUCT) beidconnect_admin.wixobj -v -ext WixUIExtension -dWixUILicenseRtf=install/LICENSE.rtf -dWixUIDialogBmp=install/install_dlg.bmp
 	"$(WIX)\bin\candle.exe" beidconnect_admin.wxs -dVERSION=$(VERSION) -dBEIDCONNECT_VS_PROJECTPATH=$(BEIDCONNECT_VS_PROJECTPATH) -arch x64
