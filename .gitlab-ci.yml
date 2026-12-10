@@ -52,6 +52,13 @@ srpm:
     - REPODIR=$(for d in /etc/yum.repos.d /usr/share/dnf5/repos.d; do [ -f $d/fedora.repo ] && echo $d && break; done); test -n "$REPODIR" || { echo "fedora.repo not found" >&2; exit 1; }
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' $REPODIR/fedora.repo; cat $REPODIR/fedora.repo
     - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' $REPODIR/fedora-updates.repo; cat $REPODIR/fedora-updates.repo
+    # systemd-sysusers does not work on every runner, which makes the %sysusers steps of the
+    # mock install fail. Have rpm create users and groups with its own useradd/groupadd-based
+    # sysusers.sh instead (rpm's upstream default).
+    - test -x /usr/lib/rpm/sysusers.sh || { echo "/usr/lib/rpm/sysusers.sh not found" >&2; exit 1; }
+    - echo '%__systemd_sysusers /usr/lib/rpm/sysusers.sh' > /etc/rpm/macros.zz-sysusers-compat
+    - rpm --eval '%__systemd_sysusers'
+    - dnf -y install shadow-utils
     - dnf -y install mock git rpm-build rpmdevtools
     - VER=$(cat products/version)
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/mock/templates/fedora-branched.tpl
@@ -60,7 +67,10 @@ srpm:
     - sed -i -e 's,^mirrorlist=.*repo=epel-9.arch=.basearch,baseurl=https://ftp.halifax.rwth-aachen.de/fedora-epel/$releasever/Everything/$basearch/,g' /etc/mock/templates/epel-9.tpl; cat /etc/mock/templates/epel-9.tpl
     - sed -i -e 's,^mirrorlist=.*repo=epel-10.arch=.basearch,baseurl=https://ftp.halifax.rwth-aachen.de/fedora-epel/$releasever/Everything/$basearch/,g' /etc/mock/templates/epel-10.tpl; cat /etc/mock/templates/epel-10.tpl
   script:
-    - mock --old-chroot --verbose -r $DIST-$VERSION-$ARCH --define "version $VER" --rebuild products/srpm/beidconnect-*.src.rpm --resultdir $CI_PROJECT_DIR/products/$DIST-$VERSION-$ARCH
+    # No bootstrap chroot: its own rpm installs the buildroot without the sysusers override
+    # above, and its container image pull does not work on every runner. The host dnf/rpm
+    # (which has the override) installs the buildroot instead.
+    - mock --old-chroot --no-bootstrap-chroot --verbose -r $DIST-$VERSION-$ARCH --define "version $VER" --rebuild products/srpm/beidconnect-*.src.rpm --resultdir $CI_PROJECT_DIR/products/$DIST-$VERSION-$ARCH
   artifacts:
     name: "beidconnect-build-$DIST-$VERSION-$ARCH"
     paths:
@@ -103,8 +113,11 @@ srpm:
 
 .build:ubuntu: &ubbuild
   stage: binary
-  # Ubuntu 26.10: released 2026-10-15, EOL expected 2027-07
-  image: ubuntu:26.10
+  # Ubuntu 26.04 LTS: released 2026-04-23, EOL expected 2031-04 (standard support).
+  # Host for all Ubuntu targets. Ubuntu 26.10's sbuild-schroot hard-depends on systemd, whose
+  # postinst does not configure on every runner. A 24.04 host is too old: its sbuild cannot
+  # cross-build for 26.10 (apt solver/libapt-pkg mismatch).
+  image: ubuntu:26.04
   dependencies:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
@@ -159,7 +172,9 @@ srpm:
     - zypper --non-interactive install -t pattern devel_C_C++
     - zypper --non-interactive install -t pattern devel_perl
     - zypper --non-interactive install build perl-XML-XPath perl-libwww-perl perl-LWP-Protocol-https hostname cpio zstd
-    - zypper --non-interactive install pcsc-lite-devel boost-devel gcc-c++
+    # The BuildRequires (pcsc-lite-devel, boost-devel, gcc-c++) are not installed in this container:
+    # `build` installs them in its own build root from $REPO. Installing them here pulled in polkit,
+    # whose %pre calls systemd-sysusers, which does not work on every runner.
     - export HTTPS_PROXY=${https_proxy}
     - export HTTP_PROXY=${http_proxy}
     - build --no-checks --clean -debug --dist $DVER --repo $REPO --define "revision $VERSHORT" --define "version $VER" products/srpm/beidconnect-*.src.rpm
@@ -220,22 +235,6 @@ build:suse_16_1:
     REPO: https://ftp.halifax.rwth-aachen.de/opensuse/distribution/leap/16.1/repo/oss
 
 # Fedora
-
-# Fedora 43: released 2025-10-28, EOL expected ~2026-12-09
-build:fedora-43-64:
-  <<: *fedbuild
-  variables:
-    VERSION: 43
-    ARCH: x86_64
-    DIST: fedora
-
-# Fedora 43: released 2025-10-28, EOL expected ~2026-12-09
-build:fedora-43-32:
-  <<: *fedbuild
-  variables:
-    VERSION: 43
-    ARCH: i386
-    DIST: fedora
 
 # Fedora 44: released 2026-04-28, EOL expected ~2027-06 (4 weeks after Fedora 46)
 build:fedora-44-64:
