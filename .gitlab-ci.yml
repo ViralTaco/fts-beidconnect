@@ -3,6 +3,18 @@ stages:
   - binary
   - allbinaries
 
+variables:
+  # Debian/Ubuntu archives for debootstrap and the sbuild chroots: the same nearby mirror as the
+  # Fedora/openSUSE jobs, much faster than archive.ubuntu.com. It has no Ubuntu ports (arm64),
+  # so UBUNTU_PORTS_MIRROR stays on ports.ubuntu.com.
+  DEBIAN_MIRROR: http://ftp.halifax.rwth-aachen.de/debian
+  UBUNTU_MIRROR: http://ftp.halifax.rwth-aachen.de/ubuntu
+  UBUNTU_PORTS_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+  # Kept out of the published Debian source package (besides .git, products and sbuild-out): CI and
+  # AI-agent files and the Windows/macOS/browser-extension code, which the Linux package does not
+  # use. Names match a path component anywhere, so never list one used in linux/, common/ or debian/.
+  DEB_SOURCE_EXCLUDE: .gitlab-ci.yml .gitignore AGENTS.md CLAUDE.md CI.md Versioning_update.md win32 macos SafariAppExtension ChromeExtension
+
 srpm:
   stage: source
   # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
@@ -17,19 +29,18 @@ srpm:
     - REPODIR=$(for d in /etc/yum.repos.d /usr/share/dnf5/repos.d; do [ -f $d/fedora.repo ] && echo $d && break; done); test -n "$REPODIR" || { echo "fedora.repo not found" >&2; exit 1; }
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' $REPODIR/fedora.repo; cat $REPODIR/fedora.repo
     - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' $REPODIR/fedora-updates.repo; cat $REPODIR/fedora-updates.repo
-    - dnf install -y git rpm-build rpmdevtools
+    - sh linux/dnf-retry.sh install -y git rpm-build rpmdevtools
     - rpmdev-setuptree
     - git describe --tag
     - VER=$(git describe --tag | sed -e 's/-/./g')
-    - mkdir -p products/tar
-    - git archive --prefix=beidconnect-$VER/ -o products/tar/beidconnect-$VER.tar.gz origin/$CI_COMMIT_REF_NAME
-    - cp products/tar/beidconnect-$VER.tar.gz ~/rpmbuild/SOURCES/
+    - mkdir -p products
+    # The source tarball goes straight into the SRPM; it is not kept as a separate artifact.
+    - git archive --prefix=beidconnect-$VER/ -o ~/rpmbuild/SOURCES/beidconnect-$VER.tar.gz origin/$CI_COMMIT_REF_NAME
     - echo $VER > products/version
     - COMMIT_DATE=$(git log --date=rfc HEAD^..HEAD|grep ^Date|cut -d ' ' -f 2-|sed -e 's/^\s*//')
     - echo $COMMIT_DATE > products/date
   script:
     - rpmbuild --define "version $VER" -bs linux/beidconnect.spec
-  after_script:
     - mkdir -p products/srpm
     - cp ~/rpmbuild/SRPMS/beidconnect-*.src.rpm products/srpm/
   artifacts:
@@ -58,8 +69,8 @@ srpm:
     - test -x /usr/lib/rpm/sysusers.sh || { echo "/usr/lib/rpm/sysusers.sh not found" >&2; exit 1; }
     - echo '%__systemd_sysusers /usr/lib/rpm/sysusers.sh' > /etc/rpm/macros.zz-sysusers-compat
     - rpm --eval '%__systemd_sysusers'
-    - dnf -y install shadow-utils
-    - dnf -y install mock git rpm-build rpmdevtools
+    - sh linux/dnf-retry.sh -y install shadow-utils
+    - sh linux/dnf-retry.sh -y install mock git rpm-build rpmdevtools
     - VER=$(cat products/version)
     - sed -i -e 's,^metalink=.*repo=fedora-.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/releases/$releasever/Everything/$basearch/os/,g' /etc/mock/templates/fedora-branched.tpl
     - sed -i -e 's,^metalink=.*repo=updates-released-f.releasever.arch=.basearch$,baseurl=https://ftp.halifax.rwth-aachen.de/fedora/linux/updates/$releasever/Everything/$basearch/,g' /etc/mock/templates/fedora-branched.tpl; cat /etc/mock/templates/fedora-branched.tpl
@@ -70,11 +81,18 @@ srpm:
     # No bootstrap chroot: its own rpm installs the buildroot without the sysusers override
     # above, and its container image pull does not work on every runner. The host dnf/rpm
     # (which has the override) installs the buildroot instead.
-    - mock --old-chroot --no-bootstrap-chroot --verbose -r $DIST-$VERSION-$ARCH --define "version $VER" --rebuild products/srpm/beidconnect-*.src.rpm --resultdir $CI_PROJECT_DIR/products/$DIST-$VERSION-$ARCH
+    - mock --old-chroot --no-bootstrap-chroot --verbose -r $DIST-$VERSION-$ARCH --define "version $VER" --rebuild products/srpm/beidconnect-*.src.rpm --resultdir $CI_PROJECT_DIR/mock-result
+    # Keep only what the repositories need: the binary RPMs. The debuginfo/debugsource RPMs go to
+    # products/debug (kept, not published). Mock logs and the SRPM (already in products/srpm) are dropped.
+    - mkdir -p products/$DIST-$VERSION-$ARCH products/debug/$DIST-$VERSION-$ARCH
+    - find mock-result -name '*.rpm' ! -name '*.src.rpm' ! -name '*-debuginfo-*' ! -name '*-debugsource-*' -exec cp -v {} products/$DIST-$VERSION-$ARCH/ \;
+    - find mock-result \( -name '*-debuginfo-*.rpm' -o -name '*-debugsource-*.rpm' \) -exec cp -v {} products/debug/$DIST-$VERSION-$ARCH/ \;
+    - ls products/$DIST-$VERSION-$ARCH/*.rpm
   artifacts:
     name: "beidconnect-build-$DIST-$VERSION-$ARCH"
     paths:
       - products/$DIST-$VERSION-$ARCH
+      - products/debug/$DIST-$VERSION-$ARCH
     when: on_success
     expire_in: 1 week
 
@@ -86,28 +104,44 @@ srpm:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
   before_script:
-    - apt-get update; apt-get -y install devscripts dpkg-dev git debhelper sbuild zstd schroot debootstrap
+    # Containers can get a huge open-files limit; apt before 3.x closes every possible descriptor
+    # whenever it starts a helper, which made the chroot update in sbuild-createchroot take 20-50 min.
+    - echo "open files limit $(ulimit -n)"; if [ "$(ulimit -n)" = unlimited ] || [ "$(ulimit -n)" -gt 65536 ]; then ulimit -n 65536; fi
+    # No recommends: only the tools are needed here, the package itself is built in the sbuild chroot.
+    - apt-get update; apt-get -y install --no-install-recommends devscripts dpkg-dev git debhelper sbuild zstd schroot debootstrap
     # ARCH is the package architecture. Optional BUILD_ARCH (default: ARCH) is the chroot
     # architecture; when it differs from ARCH, the package is cross-built (no emulation).
     - BUILD_ARCH=${BUILD_ARCH:-$ARCH}
     - if [ "$BUILD_ARCH" = "$ARCH" ]; then SBUILD_ARCH="--arch=$ARCH"; else SBUILD_ARCH="--build=$BUILD_ARCH --host=$ARCH"; fi
-    - sbuild-createchroot --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT
+    # eatmydata in the chroot: dpkg/apt skip fsync while installing build dependencies (the chroot
+    # is thrown away after the job, so durability does not matter).
+    # Set NO_EATMYDATA on a target whose archive lacks it (Ubuntu 22.04 i386 has no libeatmydata1).
+    - if [ -n "${NO_EATMYDATA:-}" ]; then EATMYDATA=""; else EATMYDATA="--include=eatmydata --command-prefix=eatmydata"; fi
+    - sbuild-createchroot $EATMYDATA --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT
     - sh linux/sbuild-cross-sources.sh /srv/chroot/$CODE "$BUILD_ARCH" "$ARCH" "$HOST_MIRROR"
     - VER=$(cat products/version)
     - if [ $ARCH = "i386" ]; then DASHA="-A -s"; else DASHA="--no-arch-all --no-source"; fi
     - export DASHA
     - if [ ! -z "$http_proxy" ]; then echo "Acquire::http::Proxy \"$http_proxy\";" > /srv/chroot/$CODE/etc/apt/apt.conf.d/99proxy; fi
     - ./linux/deb-cl.pl "$VER" "$CODE" "$SHORT"
-    - apt-get -y install libboost-dev libpcsclite-dev pkg-config
+    # sbuild cleans the source tree on the host with dpkg-buildpackage, which checks the build dependencies.
+    # build-essential is implicit in every build dependency list; dpkg-dev only recommends it.
+    - apt-get -y install --no-install-recommends build-essential libboost-dev libpcsclite-dev pkg-config
   script:
-    - sbuild -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH
-  after_script:
+    # Own empty output directory: the parent directory (..) keeps the results of earlier jobs on the runner.
+    # The source package is built from this working tree: keep VCS files (-I: dpkg-source's default
+    # ignore list), the downloaded SRPM (products), the build output and DEB_SOURCE_EXCLUDE out of it.
+    - rm -rf sbuild-out; mkdir sbuild-out
+    - SRC_EXCLUDE=$(for p in products sbuild-out $DEB_SOURCE_EXCLUDE; do printf -- "--dpkg-source-opt=-I%s " "$p"; done)
+    - sbuild --build-dir=$CI_PROJECT_DIR/sbuild-out --dpkg-source-opt=-I $SRC_EXCLUDE -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH
     - mkdir -p products/deb/$CODE/$ARCH
-    - dcmd cp ../*ges products/deb/$CODE/$ARCH
+    - dcmd cp sbuild-out/*.changes products/deb/$CODE/$ARCH
+    - sh linux/split-dbgsym.sh products/deb/$CODE/$ARCH products/debug/deb/$CODE/$ARCH
   artifacts:
     name: "beidconnect-build-$SHORT-$CODE-$ARCH"
     paths:
       - products/deb
+      - products/debug
     when: on_success
     expire_in: 1 week
 
@@ -122,17 +156,24 @@ srpm:
     # We don't actually need the srpms, but we do need the version file. Although that could be done in a separate job, having them together seems easier.
     - srpm
   before_script:
-    - apt-get update; apt-get -y install devscripts dpkg-dev git debhelper zstd sbuild schroot debootstrap
+    # Containers can get a huge open-files limit; apt before 3.x closes every possible descriptor
+    # whenever it starts a helper, which made the chroot update in sbuild-createchroot take 20-50 min.
+    - echo "open files limit $(ulimit -n)"; if [ "$(ulimit -n)" = unlimited ] || [ "$(ulimit -n)" -gt 65536 ]; then ulimit -n 65536; fi
+    # No recommends: only the tools are needed here, the package itself is built in the sbuild chroot.
+    # sbuild-createchroot is in sbuild-schroot, which sbuild only recommends (Ubuntu 26.04).
+    - apt-get update; apt-get -y install --no-install-recommends devscripts dpkg-dev git debhelper zstd sbuild sbuild-schroot schroot debootstrap
     # ARCH is the package architecture. Optional BUILD_ARCH (default: ARCH) is the chroot
     # architecture; when it differs from ARCH, the package is cross-built (no emulation).
     # Optional HOST_MIRROR serves ARCH when MIRROR does not (Ubuntu ports).
     - BUILD_ARCH=${BUILD_ARCH:-$ARCH}
     - if [ "$BUILD_ARCH" = "$ARCH" ]; then SBUILD_ARCH="--arch=$ARCH"; else SBUILD_ARCH="--build=$BUILD_ARCH --host=$ARCH"; fi
+    # eatmydata in the chroot (see .build:deb); NO_EATMYDATA turns it off for a target.
+    - if [ -n "${NO_EATMYDATA:-}" ]; then EATMYDATA=""; else EATMYDATA="--include=eatmydata --command-prefix=eatmydata"; fi
     - |
       if [ "$CODE" = "stonking" ]; then
         sed -i 's|^[[:space:]]*setup_proc_symlink$|mkdir -p "$TARGET/proc"; mount -t proc proc "$TARGET/proc"; umount_on_exit /proc|' "$SCRIPT"
       fi
-      sbuild-createchroot --chroot-mode=schroot --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT || {
+      sbuild-createchroot --chroot-mode=schroot $EATMYDATA --arch=$BUILD_ARCH $CODE /srv/chroot/$CODE $MIRROR $SCRIPT || {
         cat /srv/chroot/$CODE/debootstrap/debootstrap.log
         exit 1
       }
@@ -142,16 +183,24 @@ srpm:
     - export DASHA
     - if [ ! -z "$http_proxy" ]; then echo "Acquire::http::Proxy \"$http_proxy\";" > /srv/chroot/$CODE/etc/apt/apt.conf.d/99proxy; fi
     - ./linux/deb-cl.pl "$VER" "$CODE" "$SHORT"
-    - apt-get -y install libboost-dev libpcsclite-dev pkg-config
+    # sbuild cleans the source tree on the host with dpkg-buildpackage, which checks the build dependencies.
+    # build-essential is implicit in every build dependency list; dpkg-dev only recommends it.
+    - apt-get -y install --no-install-recommends build-essential libboost-dev libpcsclite-dev pkg-config
   script:
-    - sbuild --chroot-mode=schroot -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH --build-dep-resolver=apt
-  after_script:
+    # Own empty output directory: the parent directory (..) keeps the results of earlier jobs on the runner.
+    # The source package is built from this working tree: keep VCS files (-I: dpkg-source's default
+    # ignore list), the downloaded SRPM (products), the build output and DEB_SOURCE_EXCLUDE out of it.
+    - rm -rf sbuild-out; mkdir sbuild-out
+    - SRC_EXCLUDE=$(for p in products sbuild-out $DEB_SOURCE_EXCLUDE; do printf -- "--dpkg-source-opt=-I%s " "$p"; done)
+    - sbuild --chroot-mode=schroot --build-dir=$CI_PROJECT_DIR/sbuild-out --dpkg-source-opt=-I $SRC_EXCLUDE -n $DASHA -c $CODE-$BUILD_ARCH-sbuild $SBUILD_ARCH --build-dep-resolver=apt
     - mkdir -p products/deb/$CODE/$ARCH
-    - dcmd cp ../*ges products/deb/$CODE/$ARCH
+    - dcmd cp sbuild-out/*.changes products/deb/$CODE/$ARCH
+    - sh linux/split-dbgsym.sh products/deb/$CODE/$ARCH products/debug/deb/$CODE/$ARCH
   artifacts:
     name: "beidconnect-build-$SHORT-$CODE-$ARCH"
     paths:
       - products/deb
+      - products/debug
     when: on_success
     expire_in: 1 week
 
@@ -179,13 +228,16 @@ srpm:
     - export HTTP_PROXY=${http_proxy}
     - build --no-checks --clean -debug --dist $DVER --repo $REPO --define "revision $VERSHORT" --define "version $VER" products/srpm/beidconnect-*.src.rpm
     #rpmbuild --rebuild --define "version 2.10.147.g2c1ad2b" beidconnect-2.10.147.g2c1ad2b-1.fc40.src.rpm
-  after_script:
-    - mkdir -p products/$DIST-$DVER-$ARCH
-    - mv /var/tmp/build-root/home/abuild/rpmbuild/RPMS/*/*rpm products/$DIST-$DVER-$ARCH/
+    # Keep the binary RPMs; the debuginfo/debugsource RPMs go to products/debug (kept, not published).
+    - mkdir -p products/$DIST-$DVER-$ARCH products/debug/$DIST-$DVER-$ARCH
+    - find /var/tmp/build-root/home/abuild/rpmbuild/RPMS \( -name '*-debuginfo-*.rpm' -o -name '*-debugsource-*.rpm' \) -exec mv -v {} products/debug/$DIST-$DVER-$ARCH/ \;
+    - mv -v /var/tmp/build-root/home/abuild/rpmbuild/RPMS/*/*.rpm products/$DIST-$DVER-$ARCH/
+    - ls products/$DIST-$DVER-$ARCH/*.rpm
   artifacts:
     name: "beidconnect-build-$DIST-$DVER-$ARCH"
     paths:
       - products/$DIST-$DVER-$ARCH
+      - products/debug/$DIST-$DVER-$ARCH
     when: on_success
     expire_in: 1 week
 
@@ -295,7 +347,7 @@ build:debian-13-32:
     CODE: trixie
     SHORT: deb13
     ARCH: i386
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 13 trixie: released 2025-08-09, EOL expected 2028-08 (LTS until 2030-06-30)
 build:debian-13-64:
@@ -304,7 +356,7 @@ build:debian-13-64:
     CODE: trixie
     SHORT: deb13
     ARCH: amd64
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 13 trixie: released 2025-08-09, EOL expected 2028-08 (LTS until 2030-06-30)
 build:debian-13-arm64:
@@ -314,7 +366,7 @@ build:debian-13-arm64:
     SHORT: deb13
     ARCH: arm64
     BUILD_ARCH: amd64
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
 build:debian-12-32:
@@ -323,7 +375,7 @@ build:debian-12-32:
     CODE: bookworm
     SHORT: deb12
     ARCH: i386
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
 build:debian-12-64:
@@ -332,7 +384,7 @@ build:debian-12-64:
     CODE: bookworm
     SHORT: deb12
     ARCH: amd64
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 12 bookworm: released 2023-06-10, regular security support ended 2026-07; LTS EOL expected 2028-06-30
 build:debian-12-arm64:
@@ -342,7 +394,7 @@ build:debian-12-arm64:
     SHORT: deb12
     ARCH: arm64
     BUILD_ARCH: amd64
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 11 bullseye: released 2021-08-14, IS EOL since 2026-08-31 (LTS ended)
 build:debian-11-32:
@@ -351,7 +403,7 @@ build:debian-11-32:
     CODE: bullseye
     SHORT: deb11
     ARCH: i386
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # Debian 11 bullseye: released 2021-08-14, IS EOL since 2026-08-31 (LTS ended)
 build:debian-11-64:
@@ -360,7 +412,7 @@ build:debian-11-64:
     CODE: bullseye
     SHORT: deb11
     ARCH: amd64
-    MIRROR: http://deb.debian.org/debian
+    MIRROR: $DEBIAN_MIRROR
 
 # ubuntu
 
@@ -371,7 +423,7 @@ build:ubuntu-2610-64:
     CODE: stonking
     ARCH: amd64
     SHORT: u2610
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 26.10 stonking: released 2026-10-15, EOL expected 2027-07
@@ -382,8 +434,8 @@ build:ubuntu-2610-arm64:
     ARCH: arm64
     BUILD_ARCH: amd64
     SHORT: u2610
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    MIRROR: $UBUNTU_MIRROR
+    HOST_MIRROR: $UBUNTU_PORTS_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 26.10 stonking: released 2026-10-15, EOL expected 2027-07
@@ -393,7 +445,7 @@ build:ubuntu-2610-32:
     CODE: stonking
     ARCH: i386
     SHORT: u2610
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
@@ -403,7 +455,7 @@ build:ubuntu-2604-64:
     CODE: resolute
     ARCH: amd64
     SHORT: u2604
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
@@ -414,8 +466,8 @@ build:ubuntu-2604-arm64:
     ARCH: arm64
     BUILD_ARCH: amd64
     SHORT: u2604
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    MIRROR: $UBUNTU_MIRROR
+    HOST_MIRROR: $UBUNTU_PORTS_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 26.04 LTS resolute: released 2026-04-23, EOL expected 2031-04 (standard support)
@@ -425,7 +477,7 @@ build:ubuntu-2604-32:
     CODE: resolute
     ARCH: i386
     SHORT: u2604
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
@@ -435,7 +487,7 @@ build:ubuntu-2404-64:
     CODE: noble
     ARCH: amd64
     SHORT: u2404
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
@@ -446,8 +498,8 @@ build:ubuntu-2404-arm64:
     ARCH: arm64
     BUILD_ARCH: amd64
     SHORT: u2404
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    MIRROR: $UBUNTU_MIRROR
+    HOST_MIRROR: $UBUNTU_PORTS_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 24.04 LTS noble: released 2024-04-25, EOL expected 2029-05 (standard support)
@@ -457,7 +509,7 @@ build:ubuntu-2404-32:
     CODE: noble
     ARCH: i386
     SHORT: u2404
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
@@ -467,7 +519,7 @@ build:ubuntu-2204-64:
     CODE: jammy
     ARCH: amd64
     SHORT: u2204
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
@@ -478,8 +530,8 @@ build:ubuntu-2204-arm64:
     ARCH: arm64
     BUILD_ARCH: amd64
     SHORT: u2204
-    MIRROR: http://archive.ubuntu.com/ubuntu
-    HOST_MIRROR: http://ports.ubuntu.com/ubuntu-ports
+    MIRROR: $UBUNTU_MIRROR
+    HOST_MIRROR: $UBUNTU_PORTS_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
 
 # Ubuntu 22.04 LTS jammy: released 2022-04-21, EOL expected 2027-04 (standard support)
@@ -489,17 +541,47 @@ build:ubuntu-2204-32:
     CODE: jammy
     ARCH: i386
     SHORT: u2204
-    MIRROR: http://archive.ubuntu.com/ubuntu
+    MIRROR: $UBUNTU_MIRROR
     SCRIPT: /usr/share/debootstrap/scripts/gutsy
+    # The Ubuntu 22.04 i386 archive has eatmydata but not libeatmydata1.
+    NO_EATMYDATA: "1"
 
 allbinaries:
   stage: allbinaries
   # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
   image: fedora:45
+  # Release bundle: collects the artifacts of srpm and every binary job (the default for a job
+  # without dependencies/needs). It only runs when all of them succeeded, so it is complete.
+  # The debug packages (products/debug) are left out: alldebug publishes them separately.
   script:
-    - echo Gen
+    - test -s products/version
+    - ls -d products/srpm products/*-*-* products/deb/*/*
+    - cd products && find . -path ./debug -prune -o -type f ! -name SHA256SUMS -print | sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS
+    # Size of the bundle, to compare with the instance's maximum artifacts size.
+    - du -sh $(ls -d * | grep -vx debug) deb/* | sort -h; du -sh --exclude=debug .
   artifacts:
+    name: "beidconnect-linux-$CI_COMMIT_SHORT_SHA"
     paths:
       - products
+    exclude:
+      - products/debug/**/*
+    when: on_success
+    expire_in: 3 weeks
+
+alldebug:
+  stage: allbinaries
+  # Fedora 45: released 2026-11-03, EOL expected ~2027-12-08
+  image: fedora:45
+  # Debug-symbol packages of the same builds (RPM debuginfo/debugsource, Debian/Ubuntu dbgsym), kept
+  # for crash analysis and not published in the repositories. Separate from allbinaries to keep
+  # each artifact under the instance's maximum artifacts size.
+  script:
+    - ls -d products/debug/*-*-* products/debug/deb/*/*
+    - cd products/debug && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS
+    - du -sh * deb/* | sort -h; du -sh .
+  artifacts:
+    name: "beidconnect-linux-debug-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - products/debug
     when: on_success
     expire_in: 3 weeks
