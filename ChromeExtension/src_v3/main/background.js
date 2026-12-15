@@ -12,7 +12,7 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     if (request.src === "beidconnect.page" && sender.tab) {
         request.tab = sender.tab.id;
         request.sendResponse = sendResponse;
-        _forward(request);
+        _forward(request, sender.frameId);
         return true;
     }
 
@@ -20,25 +20,25 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     return false;
 });
 
-// Send the message back to the originating tab
-function _reply(tab, msg) {
+// Send the message back to the originating frame only (not to every frame of the tab)
+function _reply(tab, frameId, msg) {
     msg.src = "beidconnect.background";
     msg.extensionVersion = chrome.runtime.getManifest().version;
     msg.extensionBrowser = "EXTENSIONPLATFORM";
-    return chrome.tabs.sendMessage(tab, msg);
+    return chrome.tabs.sendMessage(tab, msg, { frameId: frameId });
 }
 
-function _fail_with(msg, result, error) {
+function _fail_with(msg, frameId, result, error) {
     var resp = {};
     resp.correlationId = msg.correlationId;
     resp.result = result;
     if (error) {
         resp.extensionError = error;
     }
-    return _reply(msg.tab, resp);
+    return _reply(msg.tab, frameId, resp);
 }
 
-function _forward(message) {
+function _forward(message, frameId) {
     var tabid = message.tab;
     //this will only copy simple objects,no functions whatsoever, doesn't matter if we filter out here
     var messageCopy = JSON.parse(JSON.stringify(message));
@@ -51,12 +51,15 @@ function _forward(message) {
         if (response) {
             console.log("RECV " + tabid + ": " + JSON.stringify(response));
             message.sendResponse({});
-            return _reply(tabid, response);
+            return _reply(tabid, frameId, response);
         } else {
-            console.log("ERROR " + tabid + ": " + JSON.stringify(chrome.runtime.lastError));
-            if (chrome.runtime.lastError.message && chrome.runtime.lastError.message.indexOf("native messaging host not found") != -1) {
+            var lastError = chrome.runtime.lastError;
+            var errorMessage = (lastError && lastError.message) ? lastError.message : "No response from native messaging host";
+            console.log("ERROR " + tabid + ": " + JSON.stringify(lastError));
+            if (errorMessage.indexOf("No such native application") !== -1 ||     // message sent by Firefox when the native messaging host is not found
+                errorMessage.indexOf("native messaging host not found") !== -1) { // message sent by Chrome/Edge when the native messaging host is not found
                 message.sendResponse({});
-                return _fail_with(message, "timeout", chrome.runtime.lastError.message);
+                return _fail_with(message, frameId, "timeout", errorMessage);
                 // } else if (chrome.runtime.lastError.message && chrome.runtime.lastError.message.indexOf("native messaging host was disabled") != -1) {
                 //     // This error is thrown when the native messaging host is disabled in the registry
                 //     // on Windows. This is not a problem with the extension itself, but rather
@@ -68,7 +71,7 @@ function _forward(message) {
                 //     return _fail_with(message, "technical_error", chrome.runtime.lastError.message);
             } else {
                 message.sendResponse({});
-                return _fail_with(message, "technical_error", chrome.runtime.lastError.message);
+                return _fail_with(message, frameId, "technical_error", errorMessage);
             }
         }
     });

@@ -68,9 +68,12 @@ if (typeof EIDChromeExt !== 'function') {
 		}, false);
 
 		function isUptodate(minimumVersion, installedVersion) {
-			var expected = minimumVersion.split(".");
-			var actual = installedVersion.split(".");
-			return (actual[0] > expected[0]) || (actual[0] === expected[0] && actual[1] >= expected[1]);
+			// compare numerically: as strings, "10" < "9"
+			var expected = minimumVersion.split(".").map(function (v) { return parseInt(v, 10) || 0; });
+			var actual = installedVersion.split(".").map(function (v) { return parseInt(v, 10) || 0; });
+			var expectedMinor = expected[1] || 0;
+			var actualMinor = actual[1] || 0;
+			return (actual[0] > expected[0]) || (actual[0] === expected[0] && actualMinor >= expectedMinor);
 		}
 
 		// [API]

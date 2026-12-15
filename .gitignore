@@ -264,3 +264,6 @@ win32/beidconnectlogfile.txt
 /ChromeExtension/targetReleaseWithMinFin
 /win32/VS_2026/BeIDConnect
 /win32/VS_2026/ReleaseAdmin
+
+# Self-signed test code-signing certificate (win32/create_test_self_signed_cert.ps1)
+*.pfx

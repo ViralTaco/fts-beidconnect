@@ -20,14 +20,36 @@ var gulp = require('gulp'),
     jeditor = require('gulp-json-editor'),
     rename = require('gulp-rename');
 
-const ChromeVersion = "1.0.5";
-const EdgeVersion = "1.0.5";
-const FirefoxVersion = "0.0.18";
+const ChromeVersion = "1.0.7";
+const EdgeVersion = "1.0.7";
+const FirefoxVersion = "0.0.20";
 // Safari version is coded inside the \SafariAppExtension\SafariAppExtension Extension\SafariExtensionHandler.mm source file
 
 // https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns
-const AllowedDomains = ['https://*.belgium.be/*', 'https://*.fgov.be/*', 'https://gcloudbelgium.sharepoint.com/*', 'https://*.govshare.fed.be/*', 'https://*.yourict.be/*'];
-const AllowedDomainsWithMinFin = ['https://*.belgium.be/*', 'https://*.fgov.be/*', 'https://gcloudbelgium.sharepoint.com/*', "https://*.finbel.intra/*", 'https://*.govshare.fed.be/*', 'https://*.yourict.be/*'];
+const AllowedDomains = [
+    'https://*.belgium.be/*',
+    'https://*.fgov.be/*',
+    'https://*.govshare.fed.be/*',
+    'https://*.yourict.be/*',
+    'https://gcloudbelgium.sharepoint.com/*',
+    'https://fedbe.sharepoint.com/*',
+    'https://m365smals.sharepoint.com/*',
+    'https://uatminfinbe.sharepoint.com/*',
+    'https://minfinbe.sharepoint.com/*'
+];
+const AllowedDomainsWithMinFin = [
+    'https://*.belgium.be/*',
+    'https://*.fgov.be/*',
+    "https://*.finbel.intra/*",
+    'https://*.govshare.fed.be/*',
+    'https://*.yourict.be/*',
+    'https://gcloudbelgium.sharepoint.com/*',
+    'https://fedbe.sharepoint.com/*',
+    'https://m365smals.sharepoint.com/*',
+    'https://uatminfinbe.sharepoint.com/*',
+    'https://minfinbe.sharepoint.com/*'
+];
+// Safari allowed domains are defined inside the SafariAppExtension\SafariAppExtension Extension\Info.plist source file
 
 var DestDirectory = "./targetDebug";
 var DestDomains = AllowedDomains;
@@ -57,11 +79,6 @@ function taskStartReleaseWithMinFinSeq() {
 
 //#region jshint
 
-function tasklint() {
-    return gulp.src(['./src/main/*.js'])
-        .pipe(jshint())
-        .pipe(jshint.reporter());
-}
 function tasklintV3() {
     return gulp.src(['./src_v3/main/*.js'])
         .pipe(jshint())
@@ -70,12 +87,6 @@ function tasklintV3() {
 
 //#region Minify & copy
 
-function taskMinifyjs() {
-    return gulp.src('./src/main/*.js')
-        //.pipe(uglify())
-        .pipe(replace('EXTENSIONPLATFORM', 'firefox'))
-        .pipe(gulp.dest(DestDirectory + '/firefox'))
-};
 function taskMinifyjsV3Chrome() {
     return gulp.src('./src_v3/main/*.js')
         .pipe(replace('EXTENSIONPLATFORM', 'chrome'))
@@ -100,11 +111,6 @@ function taskjsV3Firefox() {
         .pipe(gulp.dest(DestDirectory + '/firefox_v3'));
 };
 
-function taskcopypng() {
-    return gulp.src(['./src/main/*.png'])
-        .pipe(gulp.dest(DestDirectory + '/firefox'));
-};
-
 function taskcopypngV3() {
     return gulp.src(['./src_v3/main/*.png'])
         .pipe(gulp.dest(DestDirectory + '/chrome_v3'))
@@ -112,11 +118,6 @@ function taskcopypngV3() {
         .pipe(gulp.dest(DestDirectory + '/edge_v3'));
 };
 
-function taskcopyallV2FireFox() {
-    return gulp.src(['./src/main/*.js', './src/main/*.png', './src/main/*.html'])
-        .pipe(replace('EXTENSIONPLATFORM', 'firefox'))
-        .pipe(gulp.dest(DestDirectory + '/firefox'));
-};
 function taskcopyallV3Chrome() {
     return gulp.src(['./src_v3/main/*.js', './src_v3/main/*.png', './src_v3/main/*.html'])
         .pipe(replace('EXTENSIONPLATFORM', 'chrome'))
@@ -167,26 +168,6 @@ function taskmanifestreleasechromeV3() {
             return manifest;
         }))
         .pipe(gulp.dest(DestDirectory + '/chrome_v3'));
-};
-
-function taskmanifestdevfirefox() {
-    return gulp.src('./src/main/manifest.json')
-        .pipe(jeditor(function (manifest) {
-            manifest.version = FirefoxVersion;
-            manifest.applications = { 'gecko': { 'id': 'beidconnect@bosa.be', 'strict_min_version': '58.0' } };
-            return manifest;
-        }))
-        .pipe(gulp.dest(DestDirectory + '/firefox'));
-};
-function taskmanifestreleasefirefox() {
-    return gulp.src('./src/main/manifest.json')
-        .pipe(jeditor(function (manifest) {
-            manifest.version = FirefoxVersion;
-            manifest.content_scripts[0].matches = DestDomains;
-            manifest.applications = { 'gecko': { 'id': 'beidconnect@bosa.be', 'strict_min_version': '58.0', "update_url": "https://eid.static.bosa.fgov.be/ffupdate-manifest.json" } };
-            return manifest;
-        }))
-        .pipe(gulp.dest(DestDirectory + '/firefox'));
 };
 
 function taskmanifestdevfirefoxV3() {
@@ -245,11 +226,6 @@ function taskzipedgeV3() {
         .pipe(zip('beidconnect-Edge-ext-v3-' + EdgeVersion + '.zip'))
         .pipe(gulp.dest(DestDirectory));
 };
-function taskzipfirefoxV2() {
-    return gulp.src(DestDirectory + '/firefox/*')
-        .pipe(zip('beidconnect-firefox-ext-v2-' + FirefoxVersion + '.zip'))
-        .pipe(gulp.dest(DestDirectory));
-};
 function taskzipfirefoxV3() {
     return gulp.src(DestDirectory + '/firefox_v3/**')
         .pipe(zip('beidconnect-firefox-ext-v3-' + FirefoxVersion + '.zip'))
@@ -262,117 +238,73 @@ exports.default =
     gulp.series(
         gulp.series(
             taskStartDebugSeq,
+            tasklintV3,
+            taskcopyallV3Chrome,
+            taskcopyallV3FireFox,
+            taskcopyallV3Edge,
+            taskcopylocales,
             gulp.parallel(
                 gulp.series(
-                    tasklint,
-                    taskcopyallV2FireFox,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestdevfirefox,
-                            taskzipfirefoxV2
-                        )
-                    )
+                    taskmanifestdevchromeV3,
+                    taskzipchromeV3
                 ),
                 gulp.series(
-                    tasklintV3,
-                    taskcopyallV3Chrome,
-                    taskcopyallV3FireFox,
-                    taskcopyallV3Edge,
-                    taskcopylocales,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestdevchromeV3,
-                            taskzipchromeV3
-                        ),
-                        gulp.series(
-                            taskmanifestdevedgeV3,
-                            taskzipedgeV3
-                        ),
-                        gulp.series(
-                            taskmanifestdevfirefoxV3,
-                            taskzipfirefoxV3
-                        )
-                    )
+                    taskmanifestdevedgeV3,
+                    taskzipedgeV3
                 ),
+                gulp.series(
+                    taskmanifestdevfirefoxV3,
+                    taskzipfirefoxV3
+                )
             )
         ),
         gulp.series(
             taskStartReleaseSeq,
+            tasklintV3,
+            gulp.parallel(
+                taskMinifyjsV3Chrome,
+                taskMinifyjsV3Edge,
+                taskjsV3Firefox
+            ),
+            taskcopypngV3,
+            taskcopylocales,
             gulp.parallel(
                 gulp.series(
-                    tasklint,
-                    taskMinifyjs,
-                    taskcopypng,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestreleasefirefox,
-                            taskzipfirefoxV2
-                        )
-                    )
+                    taskmanifestreleasechromeV3,
+                    taskzipchromeV3
                 ),
                 gulp.series(
-                    tasklintV3,
-                    gulp.parallel(
-                        taskMinifyjsV3Chrome,
-                        taskMinifyjsV3Edge,
-                        taskjsV3Firefox
-                    ),
-                    taskcopypngV3,
-                    taskcopylocales,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestreleasechromeV3,
-                            taskzipchromeV3
-                        ),
-                        gulp.series(
-                            taskmanifestreleaseedgeV3,
-                            taskzipedgeV3
-                        ),
-                        gulp.series(
-                            taskmanifestreleasefirefoxV3,
-                            taskzipfirefoxV3
-                        )
-                    )
+                    taskmanifestreleaseedgeV3,
+                    taskzipedgeV3
+                ),
+                gulp.series(
+                    taskmanifestreleasefirefoxV3,
+                    taskzipfirefoxV3
                 )
             )
         ),
         gulp.series(
             taskStartReleaseWithMinFinSeq,
+            tasklintV3,
+            gulp.parallel(
+                taskMinifyjsV3Chrome,
+                taskMinifyjsV3Edge,
+                taskjsV3Firefox
+            ),
+            taskcopypngV3,
+            taskcopylocales,
             gulp.parallel(
                 gulp.series(
-                    tasklint,
-                    taskMinifyjs,
-                    taskcopypng,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestreleasefirefox,
-                            taskzipfirefoxV2
-                        )
-                    )
+                    taskmanifestreleasechromeV3,
+                    taskzipchromeV3
                 ),
                 gulp.series(
-                    tasklintV3,
-                    gulp.parallel(
-                        taskMinifyjsV3Chrome,
-                        taskMinifyjsV3Edge,
-                        taskjsV3Firefox
-                    ),
-                    taskcopypngV3,
-                    taskcopylocales,
-                    gulp.parallel(
-                        gulp.series(
-                            taskmanifestreleasechromeV3,
-                            taskzipchromeV3
-                        ),
-                        gulp.series(
-                            taskmanifestreleaseedgeV3,
-                            taskzipedgeV3
-                        ),
-                        gulp.series(
-                            taskmanifestreleasefirefoxV3,
-                            taskzipfirefoxV3
-                        )
-                    )
+                    taskmanifestreleaseedgeV3,
+                    taskzipedgeV3
+                ),
+                gulp.series(
+                    taskmanifestreleasefirefoxV3,
+                    taskzipfirefoxV3
                 )
             )
         )

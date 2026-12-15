@@ -17,8 +17,7 @@
 <?define PlatformProgramFilesFolder = "ProgramFiles64Folder"?>
 <?endif?>
 
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
-    xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
 
     <Product Id="*" Name="$(var.Name)" Manufacturer="$(var.Manufacturer)"
         UpgradeCode="$(var.UpgradeCode)" Version="$(var.Version)" Codepage="1252" Language="1033">
@@ -97,12 +96,7 @@
             HideTarget="no"
             Impersonate="no" />
 
-        <util:CloseApplication Id="CloseIE" CloseMessage="yes" PromptToContinue="yes"
-            Description='Please click "ignore" to close Internet Explorer and continue installation'
-            Target="iexplore.exe" ElevatedCloseMessage="no" RebootPrompt="no" />
-
         <InstallExecuteSequence>
-            <Custom Action="WixCloseApplications" Before="InstallValidate" />
             <Custom Action="setup" Before="InstallFinalize">NOT Installed AND NOT
                 UPGRADINGPRODUCTCODE</Custom>
         </InstallExecuteSequence>
