@@ -115,56 +115,60 @@ size_t base64decode_len(const std::string& bufcoded)
     const unsigned char* bufin;
     size_t nprbytes;
 
-    bufin = (const unsigned char*)bufcoded.c_str();
+    bufin = reinterpret_cast<const unsigned char*>(bufcoded.c_str());
     while (pr2six[*(bufin++)] <= 63);
 
-    nprbytes = (int)(bufin - (const unsigned char*)bufcoded.c_str()) - 1;
+    nprbytes = static_cast<size_t>(bufin - reinterpret_cast<const unsigned char*>(bufcoded.c_str()) - 1);
     nbytesdecoded = ((nprbytes + 3) / 4) * 3;
 
-    return nbytesdecoded + 1;
+    return nbytesdecoded;
 }
 
 size_t base64decode(const std::string& bufcoded, unsigned char* bufplain)
 {
+    if (!bufplain)
+        return 0;
+
     size_t nbytesdecoded;
     const unsigned char* bufin;
     unsigned char* bufout;
     size_t nprbytes;
 
-    bufin = (const unsigned char*)bufcoded.c_str();
+    bufin = reinterpret_cast<const unsigned char*>(bufcoded.c_str());
     while (pr2six[*(bufin++)] <= 63);
-    nprbytes = (int)(bufin - (const unsigned char*)bufcoded.c_str()) - 1;
+    nprbytes = static_cast<size_t>(bufin - reinterpret_cast<const unsigned char*>(bufcoded.c_str()) - 1);
+    if (nprbytes == 0 || (nprbytes % 4) == 1)
+        return 0;
+
     nbytesdecoded = ((nprbytes + 3) / 4) * 3;
 
-    bufout = (unsigned char*)bufplain;
-    bufin = (const unsigned char*)bufcoded.c_str();
+    bufout = bufplain;
+    bufin = reinterpret_cast<const unsigned char*>(bufcoded.c_str());
 
     while (nprbytes > 4) {
         *(bufout++) =
-            (unsigned char)(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4);
+            static_cast<unsigned char>(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4);
         *(bufout++) =
-            (unsigned char)(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2);
+            static_cast<unsigned char>(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2);
         *(bufout++) =
-            (unsigned char)(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]);
+            static_cast<unsigned char>(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]);
         bufin += 4;
         nprbytes -= 4;
     }
 
-    /* Note: (nprbytes == 1) would be an error, so just ingore that case */
     if (nprbytes > 1) {
         *(bufout++) =
-            (unsigned char)(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4);
+            static_cast<unsigned char>(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4);
     }
     if (nprbytes > 2) {
         *(bufout++) =
-            (unsigned char)(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2);
+            static_cast<unsigned char>(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2);
     }
     if (nprbytes > 3) {
         *(bufout++) =
-            (unsigned char)(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]);
+            static_cast<unsigned char>(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]);
     }
 
-    *(bufout++) = '\0';
     nbytesdecoded -= (4 - nprbytes) & 3;
     return nbytesdecoded;
 }
@@ -235,35 +239,35 @@ std::string rawToBase64(const std::vector<unsigned char> &raw)
 
 const std::vector<unsigned char> base64ToRaw(const std::string& bufcoded)
 {
-    //int nbytesdecoded;
     const unsigned char* bufin;
     std::vector<unsigned char> bufout;
-    int nprbytes;
+    size_t nprbytes;
 
-    bufin = (const unsigned char*)bufcoded.c_str();
+    bufin = reinterpret_cast<const unsigned char*>(bufcoded.c_str());
     while (pr2six[*(bufin++)] <= 63);
-    nprbytes = (int)(bufin - (const unsigned char*)bufcoded.c_str()) - 1;
-    //nbytesdecoded = ((nprbytes + 3) / 4) * 3;
+    nprbytes = static_cast<size_t>(bufin - reinterpret_cast<const unsigned char*>(bufcoded.c_str()) - 1);
+    if (nprbytes == 0 || (nprbytes % 4) == 1)
+        return bufout;
 
-    bufin = (const unsigned char*)bufcoded.c_str();
+    bufout.reserve(((nprbytes + 3) / 4) * 3);
+    bufin = reinterpret_cast<const unsigned char*>(bufcoded.c_str());
 
     while (nprbytes > 4) {
-        bufout.push_back((unsigned char)(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4));
-        bufout.push_back((unsigned char)(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2));
-        bufout.push_back((unsigned char)(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]));
+        bufout.push_back(static_cast<unsigned char>(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4));
+        bufout.push_back(static_cast<unsigned char>(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2));
+        bufout.push_back(static_cast<unsigned char>(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]));
         bufin += 4;
         nprbytes -= 4;
     }
 
-    /* Note: (nprbytes == 1) would be an error, so just ingore that case */
     if (nprbytes > 1) {
-        bufout.push_back((unsigned char)(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4));
+        bufout.push_back(static_cast<unsigned char>(pr2six[*bufin] << 2 | pr2six[bufin[1]] >> 4));
     }
     if (nprbytes > 2) {
-        bufout.push_back((unsigned char)(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2));
+        bufout.push_back(static_cast<unsigned char>(pr2six[bufin[1]] << 4 | pr2six[bufin[2]] >> 2));
     }
     if (nprbytes > 3) {
-        bufout.push_back((unsigned char)(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]));
+        bufout.push_back(static_cast<unsigned char>(pr2six[bufin[2]] << 6 | pr2six[bufin[3]]));
     }
 
     return bufout;

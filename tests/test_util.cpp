@@ -125,7 +125,7 @@ TEST(UtilTest, ISSUE01_Base64EncodeEmptyAndSingleByte)
 }
 
 // ISSUE-02: base64decode writes a trailing '\0' byte past decoded binary data
-BEID_BUG_TEST(UtilTest, ISSUE02_Base64DecodeDoesNotOverwriteCanaryPastDecodedBytes)
+TEST(UtilTest, ISSUE02_Base64DecodeDoesNotOverwriteCanaryPastDecodedBytes)
 {
     std::array<unsigned char, 7> buf{};
     buf.fill(0xCC);
