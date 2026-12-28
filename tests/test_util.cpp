@@ -109,13 +109,13 @@ TEST(UtilTest, CardFileLazyConversionBothDirections)
 }
 
 // ISSUE-01: unsigned underflow (len - 2) when len < 2 in rawToBase64 / base64encode
-BEID_BUG_TEST(UtilTest, ISSUE01_RawToBase64EmptyAndSingleByte)
+TEST(UtilTest, ISSUE01_RawToBase64EmptyAndSingleByte)
 {
     EXPECT_EQ(rawToBase64({}), "");
     EXPECT_EQ(rawToBase64({'f'}), "Zg==");
 }
 
-BEID_BUG_TEST(UtilTest, ISSUE01_Base64EncodeEmptyAndSingleByte)
+TEST(UtilTest, ISSUE01_Base64EncodeEmptyAndSingleByte)
 {
     std::array<unsigned char, 8> out{};
     const unsigned char oneByte = 'f';

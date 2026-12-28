@@ -181,7 +181,7 @@ size_t base64encode(const unsigned char* string, size_t len, unsigned char* enco
     const unsigned char basis_64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     p = encoded;
-    for (i = 0; i < len - 2; i += 3) {
+    for (i = 0; i + 2 < len; i += 3) {
         *p++ = basis_64[(string[i] >> 2) & 0x3F];
         *p++ = basis_64[((string[i] & 0x3) << 4) |
             ((int)(string[i + 1] & 0xF0) >> 4)];
@@ -211,7 +211,7 @@ std::string rawToBase64(const std::vector<unsigned char> &raw)
     const unsigned char basis_64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string base64str;
 
-    for (i = 0; i < raw.size() - 2; i += 3) {
+    for (i = 0; i + 2 < raw.size(); i += 3) {
         base64str.push_back(basis_64[(raw[i] >> 2) & 0x3F]);
         base64str.push_back(basis_64[((raw[i] & 0x3) << 4) | ((int)(raw[i + 1] & 0xF0) >> 4)]);
         base64str.push_back(basis_64[((raw[i + 1] & 0xF) << 2) | ((int)(raw[i + 2] & 0xC0) >> 6)]);
