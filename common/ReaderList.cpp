@@ -20,7 +20,7 @@ void ReaderList::listReaders()
 #endif
 };
 
-std::shared_ptr<CardReader> ReaderList::getReaderByName(string readername)
+std::shared_ptr<CardReader> ReaderList::getReaderByName(std::string readername)
 {
    if (readers.size() == 0) {
       listReaders();

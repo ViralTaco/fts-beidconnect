@@ -58,7 +58,7 @@ public:
     CardAPDUResponse apdu(const CardAPDU& apdu) override;
     void verify_pinpad(unsigned char format, unsigned char PINBlock, size_t PINLength, uint16_t PINMaxExtraDigit, const unsigned char pinAPDU[], size_t l_pinAPDU, uint16_t* sw) override;
 
-    shared_ptr<SCardCtx> context;
+    std::shared_ptr<SCardCtx> context;
 
 private:
     long getFeatures();

@@ -20,8 +20,6 @@
 #define MAX_LABEL_LENGTH		32
 #define MAX_READERS				10
 
-using namespace std;
-
 /// <summary>
 /// Encapsulate an APDU to transmit to the smart card.
 /// </summary>

@@ -163,7 +163,7 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
    int n_readers;
    LONG              lReturn;
    unsigned int i;
-   shared_ptr<SCardCtx> context = std::make_shared<SCardCtx>();
+   std::shared_ptr<SCardCtx> context = std::make_shared<SCardCtx>();
 
 #ifdef _WIN32
    LPTSTR            szReaders = NULL;
@@ -678,7 +678,7 @@ void SCard::verify_pinpad(unsigned char format, unsigned char PINBlock, size_t P
                switch (rcv_buf[0]) {
                case 0x00:
                    // No key 
-                   std::this_thread::sleep_for(chrono::milliseconds(200)/*200ms*/);
+                   std::this_thread::sleep_for(std::chrono::milliseconds(200)/*200ms*/);
                    break;
                case 0x0d:
                    log_info("I: get_key_pressed Ok");
