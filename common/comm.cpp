@@ -115,7 +115,7 @@ BECOM_Code readMessage(std::stringstream &stream)
     return BECOM_Code::OK;
 }
 
-void sendMessage(const std::string response)
+void sendMessage(const std::string& response)
 {
     uint32_t len = static_cast<uint32_t>(response.length());
     unsigned char hdr[4] = {

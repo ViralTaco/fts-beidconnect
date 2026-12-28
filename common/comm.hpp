@@ -91,7 +91,7 @@ enum class BECOM_Code : uint32_t
 };
 
 BECOM_Code readMessage(std::stringstream &stream);
-void sendMessage(const std::string response);
+void sendMessage(const std::string& response);
 
 #endif //__COMM_H
 

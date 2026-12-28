@@ -238,7 +238,7 @@ std::string rawToBase64(const std::vector<unsigned char> &raw)
     return base64str;
 }
 
-const std::vector<unsigned char> base64ToRaw(const std::string& bufcoded)
+std::vector<unsigned char> base64ToRaw(const std::string& bufcoded)
 {
     const unsigned char* bufin;
     std::vector<unsigned char> bufout;
