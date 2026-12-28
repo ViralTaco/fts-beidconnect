@@ -281,7 +281,7 @@ TEST_F(RequestHandlerTest, ISSUE10_MalformedJsonDoesNotThrowUncaught)
 }
 
 // ISSUE-18: Invalid digest length in SIGN is misreported as "no_card" instead of an error
-BEID_BUG_TEST_F(RequestHandlerTest, ISSUE18_InvalidDigestLengthDoesNotReportNoCard)
+TEST_F(RequestHandlerTest, ISSUE18_InvalidDigestLengthDoesNotReportNoCard)
 {
     auto rsaReader = std::make_shared<beidtest::MockCardReader>("RsaReader", beidtest::kBeidApplet17Atr, false);
     rsaReader->populateRsaSpecimenFiles();

@@ -79,18 +79,12 @@ std::string SignRequestHandler::process()
                 {
                     if (e.getCode() == SCardException_Code::TransactionFail) IsBusy = true;
                     lasterror = E_SRC_NO_CARD;
+                    reader->disconnect();
                     continue;
                 }
                 catch (...)
                 {
                     lasterror = E_SRC_NO_CARD;
-                    reader->disconnect();
-                    continue; // try next reader to find chain
-                }
-
-                if (lasterror)
-                {
-                    log_error("%s: E: card->selectKey returned %ld (0x%0lX)", __func__, lasterror, lasterror);
                     reader->disconnect();
                     continue; // try next reader to find chain
                 }
@@ -168,14 +162,16 @@ std::string SignRequestHandler::process()
             {
                 response.put(BeidConnect_JSON_field::result, BeidConnect_Result::busy);
             }
+            else if (lasterror == static_cast<long>(E_DIGEST_LEN))
+            {
+                response.put(BeidConnect_JSON_field::result, BeidConnect_Result::general_error);
+                response.put(BeidConnect_JSON_field::resultType, "BeidConnect");
+                response.put(BeidConnect_JSON_field::resultRaw, static_cast<uint32_t>(E_DIGEST_LEN));
+            }
             else
             {
                 // errors and unsupported cards result in no_card
                 response.put(BeidConnect_JSON_field::result, BeidConnect_Result::no_card);
-                //if (countUnsupportedCards > 0)
-                //{
-                //    response.put(BeidConnect_JSON_field::report, BeidConnect_Result::card_type_unsupported);
-                //}
             }
         }
     }

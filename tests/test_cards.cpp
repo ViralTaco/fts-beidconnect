@@ -326,7 +326,7 @@ TEST(BeidCardTest, ISSUE17_LogonRejectsNonDigitPinCharacters)
 }
 
 // ISSUE-18: BEIDCard::sign hardcoded switch rejects 0x6140 (P-256 64-byte ECDSA signature)
-BEID_BUG_TEST(BeidCardTest, ISSUE18_SignSupportsGeneric61xxLengthLikeP256)
+TEST(BeidCardTest, ISSUE18_SignSupportsGeneric61xxLengthLikeP256)
 {
     auto reader = std::make_shared<beidtest::MockCardReader>();
     reader->populateEcSpecimenFiles();

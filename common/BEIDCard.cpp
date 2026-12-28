@@ -331,51 +331,58 @@ long BEIDCard::sign(const std::vector<unsigned char>& in, int hashAlgo, unsigned
     CardAPDUResponse responseGenSign = reader->apdu(cmdGenSign);
 
     CardAPDU cmdRetrieveSignature(&retrieveSignatureCmd[0], sizeof(retrieveSignatureCmd));
-    switch (responseGenSign.getSW()) {
-    case 0x6160:
-        cmdRetrieveSignature.patchAt(4, 0x60);
-        break;
-    case 0x6180:
-        cmdRetrieveSignature.patchAt(4, 0x80);
-        break;
-    case 0x6100:
-        cmdRetrieveSignature.patchAt(4, 0x00);
-        break;
-    case 0x6401:
-    default:
+    if ((responseGenSign.getSW() & 0xFF00) == 0x6100) {
+        cmdRetrieveSignature.patchAt(4, static_cast<unsigned char>(responseGenSign.getSW() & 0xFF));
+    }
+    else {
         log_error("%s: E: Card returns SW(%04X)", __func__, responseGenSign.getSW());
         throw CardException(responseGenSign.getSW());
-        //return -1;
     }
     CardAPDUResponse responseRetrieveSignature = reader->apdu(cmdRetrieveSignature);
+    if (responseRetrieveSignature.getSW() != 0x9000) {
+        log_error("%s: E: GET RESPONSE returned SW(%04X)", __func__, responseRetrieveSignature.getSW());
+        throw CardException(responseRetrieveSignature.getSW());
+    }
+    if (responseRetrieveSignature.getDataLen() > *l_out) {
+        return (-1);
+    }
     *l_out = responseRetrieveSignature.getDataLen();
-    memcpy(out, responseRetrieveSignature.getData().data(), responseRetrieveSignature.getDataLen());
+    if (*l_out > 0) {
+        memcpy(out, responseRetrieveSignature.getData().data(), *l_out);
+    }
 
     if (currentSelectedKeyType == X509_KEYTYPE_EC) {
-        //signature is a concatenation of 2 values, so we encode these in ASN1 to return the ASN1 format
-        ASN1_LIST     asn1_list;
+        // signature is a concatenation of r || s, encode as minimal ASN.1 DER SEQUENCE { INTEGER r, INTEGER s }
+        ASN1_LIST asn1_list;
         memset(&asn1_list, 0, sizeof(asn1_list));
-        unsigned char part1[256]; //arbitrary length...
-        unsigned char part2[256]; //arbitrary length...
-        size_t size1 = *l_out / 2;
-        size_t size2 = *l_out / 2;
-        unsigned char* p = 0;
-        memset(part1, 0, sizeof(part1));
-        memset(part2, 0, sizeof(part2));
-        //normalize as ASN_INTEGER (leading 0 if first byte > 0x7F)
-        p = part1;
-        if (out[0] > 0x7f) {
-            p++;
-            size1 += 1;
+        unsigned char part1[257];
+        unsigned char part2[257];
+        size_t half = *l_out / 2;
+        if (half == 0 || half > 256) {
+            return E_ASN_BAD_LEN;
         }
-        memcpy(p, out, *l_out / 2);
 
-        p = part2;
-        if (out[*l_out / 2] > 0x7f) {
-            p++;
-            size2 += 1;
-        }
-        memcpy(p, &out[*l_out / 2], *l_out / 2);
+        auto normalizeDerInt = [](const unsigned char* src, size_t srcLen, unsigned char* dst, size_t& dstLen) {
+            size_t start = 0;
+            while (start + 1 < srcLen && src[start] == 0x00) {
+                start++;
+            }
+            size_t trimmedLen = srcLen - start;
+            if (src[start] & 0x80) {
+                dst[0] = 0x00;
+                memcpy(dst + 1, src + start, trimmedLen);
+                dstLen = trimmedLen + 1;
+            }
+            else {
+                memcpy(dst, src + start, trimmedLen);
+                dstLen = trimmedLen;
+            }
+        };
+
+        size_t size1 = 0;
+        size_t size2 = 0;
+        normalizeDerInt(out, half, part1, size1);
+        normalizeDerInt(out + half, half, part2, size2);
 
         asn1_add_item(&asn1_list, ASN_SEQUENCE, 0, 0, 2);
         {
@@ -384,7 +391,7 @@ long BEIDCard::sign(const std::vector<unsigned char>& in, int hashAlgo, unsigned
         }
 
         unsigned char asn1_signature[512];
-        size_t l_asn1_signature = 512;
+        size_t l_asn1_signature = sizeof(asn1_signature);
         ret = asn1_encode_list(&asn1_list, asn1_signature, &l_asn1_signature);
         asn_clear_list(&asn1_list);
         if (ret != 0)
