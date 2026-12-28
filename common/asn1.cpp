@@ -609,32 +609,42 @@ int get_printable_dn(ASN1_ITEM* p_dn,   //I: points to the DN struct
 
 int asn1_add_item(ASN1_LIST* list, unsigned int tag, unsigned char* p_data, size_t l_data, unsigned int nsubitems)
 {
+	if (list == nullptr)
+		return E_ASN_LIST;
+
 	/* allocate more mem if necessary */
 	if (list->size == list->nitems)
 	{
-		list->item = (struct ASN1_ITEM*)realloc(list->item, (list->size + 10) * sizeof(ASN1_ITEM));
-		if (list->item == NULL)
-			return (E_ASN_ALLOC);
+		struct ASN1_ITEM* new_items = static_cast<struct ASN1_ITEM*>(
+			realloc(list->item, (list->size + 10) * sizeof(ASN1_ITEM)));
+		if (new_items == nullptr)
+			return E_ASN_ALLOC;
+		list->item = new_items;
 		list->size += 10;
 	}
 
-	/* add element*/
-	list->item[list->nitems].tag = tag;
-	list->item[list->nitems].p_data = p_data;
-	list->item[list->nitems].l_data = l_data;
-	list->item[list->nitems].nsubitems = nsubitems;
+	/* add element */
+	ASN1_ITEM& dst = list->item[list->nitems];
+	dst.tag = tag;
+	dst.p_data = p_data;
+	dst.l_data = l_data;
+	dst.nsubitems = nsubitems;
+	dst.p_raw = nullptr;
+	dst.l_raw = 0;
 
 	list->nitems += 1;
 
-	return (0);
+	return 0;
 }
 
 
 void asn_clear_list(ASN1_LIST* list)
 {
-	if (list->item != 0)
+	if (list == nullptr)
+		return;
+	if (list->item != nullptr)
 		free(list->item);
-	list->item = NULL;
+	list->item = nullptr;
 	list->nitems = 0;
 	list->size = 0;
 }
@@ -642,130 +652,129 @@ void asn_clear_list(ASN1_LIST* list)
 
 int asn1_encode_list(ASN1_LIST* list, unsigned char* buf, size_t* l_buf)
 {
-	int ret = 0;
-	unsigned int  classtag, type, tagnum, tag = 0;
-	unsigned char* p = buf;
-	size_t l, len = 0;
-	unsigned char lenbytes = 0;
-	unsigned int nsubitems = 0;
-	unsigned int i;
-	int j; // signed int!!!
-	size_t l_max = *l_buf;
+	if (list == nullptr || buf == nullptr || l_buf == nullptr)
+		return E_ASN_LIST;
 
+	int ret = 0;
+	size_t l_max = *l_buf;
+	size_t written = 0;
 	*l_buf = 0;
 
-	for (i = 0; i < list->nitems; i++)
+	for (unsigned int i = 0; i < list->nitems; i++)
 	{
-		/* calculate add tag */
-		classtag = (list->item[i].tag & 0x3) << 6;
-		type = (list->item[i].tag & 0x4) << 3;
-		tagnum = (list->item[i].tag & ~0x7) >> 3;
+		const ASN1_ITEM& item = list->item[i];
+		/* calculate tag */
+		unsigned int classtag = (item.tag & 0x3) << 6;
+		unsigned int type = (item.tag & 0x4) << 3;
+		unsigned int tagnum = (item.tag & ~0x7) >> 3;
 
-		if (tagnum < 0x1F) {
-			tag = classtag | type | tagnum;
-			*p++ = tag;
+		if (tagnum == 0xFFFFF)
+		{
+			// experimental sept 2015 to encode ASN_ANY
+			if (item.l_data > l_max - written)
+				return E_ASN_OUTBUF_TOO_SMALL;
+			if (item.l_data > 0)
+				memcpy(buf + written, item.p_data, item.l_data);
+			written += item.l_data;
+			continue;
 		}
-		else if (tagnum == 0xFFFFF) {
-			//experimental sept 2015 to encode ASN_ANY
-			/* add data */
-			if (*l_buf + list->item[i].l_data <= l_max) {
-				memcpy(p, list->item[i].p_data, list->item[i].l_data);
-				p += list->item[i].l_data;
-				continue;
-			}
-			else {
-				return(E_ASN_OUTBUF_TOO_SMALL);
-			}
-		}
-		else {
+		if (tagnum >= 0x1F)
 			return E_ASN_EXTENDED_TAG;
-		}
 
-		/* calculate length and */
+		/* calculate length */
+		size_t len = 0;
+		unsigned int nsubitems = 0;
 		ret = get_item_length(list, i, &len, &nsubitems);
 		if (ret)
-			return (ret);
-		l = len;
+			return ret;
 
-		/* add length */
 		if (len >= 0xFFFFFFFF)
-			return (E_ASN_BAD_LEN);
-		else if (len <= 0x7F)
-			lenbytes = 1;       /* short form */
+			return E_ASN_BAD_LEN;
+
+		unsigned char len_header[5];
+		size_t len_header_size = 0;
+		if (len <= 0x7F)
+		{
+			len_header[len_header_size++] = static_cast<unsigned char>(len);
+		}
 		else
 		{
-			lenbytes = 0;
-			while (l)
+			unsigned char lenbytes = 0;
+			size_t tmp = len;
+			while (tmp)
 			{
-				lenbytes += 1;
-				l >>= 8;
+				lenbytes++;
+				tmp >>= 8;
 			}
-			*p++ = 0x80 + lenbytes;
+			len_header[len_header_size++] = static_cast<unsigned char>(0x80 + lenbytes);
+			for (int j = lenbytes - 1; j >= 0; j--)
+			{
+				len_header[len_header_size++] = static_cast<unsigned char>((len >> (j * 8)) & 0xFF);
+			}
 		}
 
-		for (j = lenbytes - 1; j >= 0; j--)
-		{
-			*p++ = (len >> (j * 8)) & 0xFF;
-		}
+		/* verify tag + length + own data fit before writing anything */
+		size_t needed = 1 + len_header_size + item.l_data;
+		if (needed > l_max - written)
+			return E_ASN_OUTBUF_TOO_SMALL;
 
-		/* add data */
-		if (*l_buf + list->item[i].l_data <= l_max)
+		buf[written++] = static_cast<unsigned char>(classtag | type | tagnum);
+		memcpy(buf + written, len_header, len_header_size);
+		written += len_header_size;
+
+		if (item.l_data > 0 && item.p_data != nullptr)
 		{
-			memcpy(p, list->item[i].p_data, list->item[i].l_data);
-			p += list->item[i].l_data;
-		}
-		else
-		{
-			return(E_ASN_OUTBUF_TOO_SMALL);
+			memcpy(buf + written, item.p_data, item.l_data);
+			written += item.l_data;
 		}
 	}
 
-	*l_buf = (unsigned int)(p - buf);
-
-	return (ret);
+	*l_buf = written;
+	return 0;
 }
 
 int get_item_length(ASN1_LIST* list, unsigned int n, size_t* l, unsigned int* nsubitems)
 {
-	int ret = 0;
-	unsigned int i;
-	ASN1_ITEM* item;
-	size_t len = 0;
-	unsigned int nsubs = 0;
-	unsigned int lenbytes = 0;
-	//unsigned int taglen = 0;
+	if (list == nullptr || l == nullptr || nsubitems == nullptr)
+		return E_ASN_LIST;
 
 	*nsubitems = 0;
 
-	if (n > list->nitems)
-		return (E_ASN_LIST);
+	if (n >= list->nitems)
+		return E_ASN_LIST;
 
-	item = &list->item[n];
+	int ret = 0;
+	ASN1_ITEM* item = &list->item[n];
 	*l = item->l_data;
 
-	//if there are childs here, we search recursively and add extra bytes for length and tag
-	for (i = 1; i <= item->nsubitems; i++)
+	// if there are children here, we search recursively and add extra bytes for length and tag
+	for (unsigned int i = 1; i <= item->nsubitems; i++)
 	{
-		ret = get_item_length(list, n + i + *nsubitems, &len, &nsubs);
+		unsigned int child_idx = n + i + *nsubitems;
+		if (child_idx >= list->nitems)
+			return E_ASN_LIST;
+
+		size_t len = 0;
+		unsigned int nsubs = 0;
+		ret = get_item_length(list, child_idx, &len, &nsubs);
 		if (ret)
-			return (ret);
+			return ret;
 		*l += len;
 
-		//experimental
-		//for ASN_ANY no tag nor lengthbytes are added
-		if (list->item[n + i + *nsubitems].tag == ASN_ANY) {
-			//don't add length bytes for ASN_ANY nor a tag
+		// for ASN_ANY no tag nor length bytes are added
+		if (list->item[child_idx].tag == ASN_ANY)
 			continue;
-		}
+
 		*nsubitems += nsubs;
 
+		unsigned int lenbytes = 0;
 		if (len >= 0xFFFFFFFF)
-			return (E_ASN_BAD_LEN);
+			return E_ASN_BAD_LEN;
 		else if (len <= 0x7F)
 			lenbytes = 1;       /* short form */
 		else
 		{
-			lenbytes = 1;   //first byte = 0x80 + lenbytes
+			lenbytes = 1;   // first byte = 0x80 + lenbytes
 			while (len) {
 				lenbytes++;
 				len = len >> 8;
@@ -780,5 +789,5 @@ int get_item_length(ASN1_LIST* list, unsigned int n, size_t* l, unsigned int* ns
 
 	*nsubitems += item->nsubitems;
 
-	return (0);
+	return 0;
 }

@@ -223,7 +223,7 @@ TEST(Asn1Test, ISSUE07_PrintableDnEmptySequenceReturnsZeroLength)
 }
 
 // ISSUE-08: asn1_encode_list buffer overflow when output buffer is too small
-BEID_BUG_TEST(Asn1Test, ISSUE08_EncodeListDoesNotOverflowSmallOutputBuffer)
+TEST(Asn1Test, ISSUE08_EncodeListDoesNotOverflowSmallOutputBuffer)
 {
     ASN1_LIST list{};
     unsigned char payload[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};

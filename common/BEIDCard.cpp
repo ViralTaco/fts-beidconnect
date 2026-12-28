@@ -372,7 +372,9 @@ long BEIDCard::sign(const std::vector<unsigned char>& in, int hashAlgo, unsigned
 
         unsigned char asn1_signature[512];
         size_t l_asn1_signature = 512;
-        if ((ret = asn1_encode_list(&asn1_list, asn1_signature, &l_asn1_signature)) != 0)
+        ret = asn1_encode_list(&asn1_list, asn1_signature, &l_asn1_signature);
+        asn_clear_list(&asn1_list);
+        if (ret != 0)
         {
             log_error("asn1_encode returned 0x%08x (%d)", ret, ret);
             return ret;

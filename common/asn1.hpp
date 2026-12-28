@@ -120,13 +120,8 @@
 	 * even if bits can be encoded in smaller sizes, l_out will output real size
 	 * independent of platform, endian and integer length */
 	unsigned int asn_bitstring2ui(unsigned char* in, size_t l_in);
-	void asn_ui2bitstring(unsigned int in, unsigned char* out, unsigned int* l_out);
 	int asn_compare_items(ASN1_ITEM* item1, ASN1_ITEM* item2);
 
-	int dump_asn1(unsigned char* in, unsigned int l_in, int level, char** dump);
 	int get_printable_dn(ASN1_ITEM* p_dn, char** pp_dn, size_t* p_l_dn);
-
-	/* Helper functions: encode uint as ASN_INTEGER */
-	void encode_uint(unsigned int in, unsigned char* out, unsigned int* l_out);
 
 #endif
