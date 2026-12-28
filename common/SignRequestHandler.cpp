@@ -103,7 +103,16 @@ std::string SignRequestHandler::process()
                 /*signatureDone = true;*/
 
                 // if we get here, we successfully selected the key or found the signing certificate
-                card->logon((int)pin.size(), (char*)pin.c_str());
+                try
+                {
+                    card->logon((int)pin.size(), const_cast<char*>(pin.c_str()));
+                }
+                catch (...)
+                {
+                    std::fill(pin.begin(), pin.end(), '\0');
+                    throw;
+                }
+                std::fill(pin.begin(), pin.end(), '\0');
 
                 int sw = 0;
                 lasterror = card->sign(hash, algo2str((char*)digestAlgo.c_str()), signature, &l_signature, &sw);

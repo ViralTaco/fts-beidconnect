@@ -316,7 +316,7 @@ TEST(BeidCardTest, ISSUE16_ReadFileThrowsOnErrorStatusWord)
 }
 
 // ISSUE-17: BEIDCard::logon does not validate that PIN characters are ASCII digits '0'..'9'
-BEID_BUG_TEST(BeidCardTest, ISSUE17_LogonRejectsNonDigitPinCharacters)
+TEST(BeidCardTest, ISSUE17_LogonRejectsNonDigitPinCharacters)
 {
     auto reader = std::make_shared<beidtest::MockCardReader>();
     BEIDCard card(reader);

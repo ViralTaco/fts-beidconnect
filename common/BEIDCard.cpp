@@ -242,18 +242,31 @@ void BEIDCard::logon(int l_pin, char* pin)
         reader->verify_pinpad(MAKE_FormatString(1, 1, 0, 1), MAKE_PINBlockString(4, 7), MAKE_PINLengthFormat(0, 0, 4), 0x040c, cmd.GetAPDU().data(), cmd.GetAPDU().size(), &sw);  //TODO this should be handled more abstract since card shouldn't anything about the winswcard constants
         return;
     }
-    else if (pin != 0 && strlen(pin) >= 4) {
+    else if (pin != 0 && l_pin >= 4) {
+        // Validate ASCII digits before BCD packing so we never waste a hardware PIN attempt
+        for (int i = 0; i < l_pin; i++)
+        {
+            if (pin[i] < '0' || pin[i] > '9')
+            {
+                throw BeidConnectException(BeidConnectException_Code::E_PIN_TOO_SHORT);
+            }
+        }
         //BCD encoding
         cmd.patchAt(5, (unsigned char)(0x20 + l_pin));  /* 0x20 + length of pin */
 
         for (int i = 0; i < l_pin; i++)
         {
             if (i % 2 == 0)
-                cmd.patchAt(6 + i / 2, (unsigned char)(0x0F + (((pin[i] - 48) << 4) & 0xF0)));	/* pin[0], pin[1] in nibbles */
+                cmd.patchAt(6 + i / 2, (unsigned char)(0x0F + (((pin[i] - '0') << 4) & 0xF0)));	/* pin[0], pin[1] in nibbles */
             else
-                cmd.patchAt(6 + (i / 2), (cmd.getAt(6 + (i / 2)) & 0xF0) + ((pin[i] - 48) & 0x0F));	/* pin[0], pin[1] in nibbles */
+                cmd.patchAt(6 + (i / 2), (cmd.getAt(6 + (i / 2)) & 0xF0) + ((pin[i] - '0') & 0x0F));	/* pin[0], pin[1] in nibbles */
         }
         resp = reader->apdu(cmd);
+        // Zero out BCD-encoded PIN bytes in the APDU buffer
+        for (size_t i = 5; i < cmd.GetAPDU().size(); i++)
+        {
+            cmd.patchAt(i, 0x00);
+        }
     }
     else {
         throw BeidConnectException(BeidConnectException_Code::E_PIN_TOO_SHORT);
