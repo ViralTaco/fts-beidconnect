@@ -1,5 +1,10 @@
 #include "hash.h"
-#include "string.h"
+#include <cstring>
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#else
+#include <strings.h>
+#endif
 
 unsigned int hash_length_for_algo(int hashAlgo)
 {
@@ -27,7 +32,7 @@ size_t hash_length_for_algoheader(int hashAlgo)
 	case DIGEST_ALGO_SHA512:
 		return DIGEST_ALGO_SHA512_HEAD_LEN;
 	default:
-		return -1;
+		return 0;
 	}
 }
 
@@ -42,16 +47,20 @@ const unsigned char* hash_header_for_algo(int hashAlgo)
 		case DIGEST_ALGO_SHA512:
 			return DIGEST_ALGO_SHA512_HEAD;
 		default:
-			return 0;
+			return nullptr;
 	}
 }
 
 
 unsigned int algo2str(const char *hash_algo)
 {
-   if (!strcmp(hash_algo, "SHA384") || !strcmp(hash_algo, "SHA-384"))
+   if (hash_algo == nullptr)
+      return 0;
+   if (!strcasecmp(hash_algo, "SHA256") || !strcasecmp(hash_algo, "SHA-256"))
+      return DIGEST_ALGO_SHA256;
+   if (!strcasecmp(hash_algo, "SHA384") || !strcasecmp(hash_algo, "SHA-384"))
       return DIGEST_ALGO_SHA384;
-   if (!strcmp(hash_algo, "SHA512") || !strcmp(hash_algo, "SHA-512"))
+   if (!strcasecmp(hash_algo, "SHA512") || !strcasecmp(hash_algo, "SHA-512"))
       return DIGEST_ALGO_SHA512;
-   return DIGEST_ALGO_SHA256;
+   return 0;
 }

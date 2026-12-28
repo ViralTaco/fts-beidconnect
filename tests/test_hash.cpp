@@ -42,13 +42,13 @@ TEST(HashTest, Algo2StrParsesStandardNames)
 }
 
 // ISSUE-14: hash_length_for_algoheader returns (size_t)-1 instead of 0 on unknown algo
-BEID_BUG_TEST(HashTest, ISSUE14_UnknownAlgoHeaderLengthReturnsZero)
+TEST(HashTest, ISSUE14_UnknownAlgoHeaderLengthReturnsZero)
 {
     EXPECT_EQ(hash_length_for_algoheader(999), 0u);
 }
 
 // ISSUE-14: algo2str crashes on nullptr and silently maps unknown algos to SHA256
-BEID_BUG_TEST(HashTest, ISSUE14_Algo2StrHandlesNullCaseAndUnknownSafely)
+TEST(HashTest, ISSUE14_Algo2StrHandlesNullCaseAndUnknownSafely)
 {
     EXPECT_EQ(algo2str(nullptr), 0u);
     EXPECT_EQ(algo2str("MD5"), 0u);
