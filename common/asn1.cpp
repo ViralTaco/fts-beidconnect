@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <ctype.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <memory.h>
@@ -312,33 +313,61 @@ int asn1_dec_oid(unsigned char* p_data,
 	unsigned int* oid,
 	size_t* l_oid)
 {
-	int           len = 0;
-	unsigned int  id = 0;
+	if (l_oid == nullptr)
+		return E_ASN_INVALID;
+
 	size_t maxOidLen = *l_oid;
 	*l_oid = 0;
 
+	if (p_data == nullptr || oid == nullptr || l_data == 0 || maxOidLen == 0)
+		return 0;
+
+	int len = 0;
+	unsigned int id = 0;
+	bool in_subid = false;
+
 	while (l_data > 0 && *l_oid < maxOidLen)
 	{
-		id = (id << 7) + (*p_data & 0x7f);
-		if ((*p_data & 0x80) == 0)
+		unsigned char b = *p_data++;
+		l_data--;
+
+		if (id > (UINT_MAX >> 7))
+			return E_ASN_INVALID;
+
+		id = (id << 7) | (b & 0x7f);
+		in_subid = true;
+
+		if ((b & 0x80) == 0)
 		{
+			in_subid = false;
 			if (len == 0)
 			{
-				*oid++ = id / 40;
-				id %= 40;
+				if (maxOidLen - *l_oid < 2)
+					break;
+				// X.690 section 8.19.4: arc 2 covers values >= 80
+				unsigned int first = (id >= 80) ? 2u : (id / 40u);
+				unsigned int second = id - (first * 40u);
+				*oid++ = first;
+				(*l_oid)++;
+				len++;
+				*oid++ = second;
 				(*l_oid)++;
 				len++;
 			}
-			*oid++ = id;
-			(*l_oid)++;
-			len++;
+			else
+			{
+				*oid++ = id;
+				(*l_oid)++;
+				len++;
+			}
 			id = 0;
 		}
-		p_data++;
-		l_data--;
 	}
 
-	return(len);
+	if (in_subid)
+		return E_ASN_INCOMPLETE;
+
+	return len;
 }
 
 unsigned int asn_bitstring2ui(unsigned char* in, size_t l_in)

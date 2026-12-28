@@ -189,14 +189,14 @@ TEST(Asn1Test, ISSUE05_FindItemHandlesExtendedTagPastOffset4)
 }
 
 // ISSUE-06: X.690 arc 2 with second subidentifier >= 40, and maxOidLen == 1 overflow
-BEID_BUG_TEST(Asn1Test, ISSUE06_Oid2StrHandlesArc2SecondSubidGe40)
+TEST(Asn1Test, ISSUE06_Oid2StrHandlesArc2SecondSubidGe40)
 {
     // OID 2.48 => 2*40 + 48 = 128 => DER 0x81 0x00
     std::vector<unsigned char> oid2_48 = {0x81, 0x00};
     EXPECT_EQ(oid2str(oid2_48.data(), oid2_48.size()), "2.48");
 }
 
-BEID_BUG_TEST(Asn1Test, ISSUE06_DecOidRespectsMaxOidLenOne)
+TEST(Asn1Test, ISSUE06_DecOidRespectsMaxOidLenOne)
 {
     std::vector<unsigned char> oid = {0x2A, 0x01};
     unsigned int buf[2] = {0xDEADBEEFu, 0xCAFEBABEu};
