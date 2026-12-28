@@ -72,7 +72,7 @@ TEST(CardApduResponseTest, ParsesDataAndStatusWord)
 }
 
 // ISSUE-03: CardAPDUResponse::setCardResponse reads data[len - 2] out-of-bounds when len < 2
-BEID_BUG_TEST(CardApduResponseTest, ISSUE03_HandlesShortResponsesWithoutOutOfBoundsRead)
+TEST(CardApduResponseTest, ISSUE03_HandlesShortResponsesWithoutOutOfBoundsRead)
 {
     unsigned char oneByte[] = {0x90};
     CardAPDUResponse resp0(oneByte, 0);

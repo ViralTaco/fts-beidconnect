@@ -99,16 +99,19 @@ public:
     {
         setCardResponse(data, len);
     }
-    inline void setCardResponse(unsigned char* data, size_t len)
+    inline void setCardResponse(const unsigned char* data, size_t len)
     {
-        size_t lenData = len;
-        if (lenData >= 2) lenData -= 2;
-
+        result.clear();
+        SW = 0;
+        if (data == nullptr || len < 2) {
+            return;
+        }
+        size_t lenData = len - 2;
         if (lenData > 0) {
-            result.resize(lenData);
             result.assign(data, data + lenData);
         }
-        SW = (uint16_t)((data[len - 2] << 8) + data[len - 1]);
+        SW = static_cast<uint16_t>((static_cast<uint16_t>(data[len - 2]) << 8) |
+                                   static_cast<uint16_t>(data[len - 1]));
     }
     inline void setSW(uint16_t SW)
     {
