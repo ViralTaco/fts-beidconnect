@@ -1,16 +1,14 @@
 #include <iostream>
 #include <sstream>
-#include <iostream>
 #include <fstream>
 #include <string.h>
-#include <regex>
 #include "general.h"
 #include "log.hpp"
 #include "util.h"
 
 #ifdef _WIN32
 #include <io.h>
-#include <codecvt>
+#include <windows.h>
 #endif
 
 #ifndef _WIN32
@@ -19,48 +17,75 @@
 
 using namespace std;
 
+static std::string escapeJsonString(const std::string& input)
+{
+    std::string out;
+    out.reserve(input.size());
+    for (unsigned char c : input)
+    {
+        switch (c)
+        {
+        case '\\': out += "\\\\"; break;
+        case '"':  out += "\\\""; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:   out.push_back(static_cast<char>(c)); break;
+        }
+    }
+    return out;
+}
+
 #ifdef _WIN32
+static std::string wideToUtf8(const std::wstring& input)
+{
+    if (input.empty()) return "";
+    int needed = WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return "";
+    std::string result(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), &result[0], needed, nullptr, nullptr);
+    return result;
+}
+
 bool writeFile(wstring file, wstring exePath, bool isChrome) {
-    wofstream myfile;
-    std::locale defaultLocale;
+    ofstream myfile(file.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!myfile.is_open()) return false;
     if (isChrome)
     {
-        myfile.imbue(std::locale(defaultLocale, new std::codecvt_utf8<wchar_t, 0x10ffff, std::generate_header>));
+        // Preserve UTF-8 BOM for Chrome on Windows
+        const unsigned char bom[3] = { 0xEF, 0xBB, 0xBF };
+        myfile.write(reinterpret_cast<const char*>(bom), sizeof(bom));
     }
-    else
-    {
-        // Since firefox generate an error when parsing the BOM
-        myfile.imbue(std::locale(defaultLocale, new std::codecvt_utf8<wchar_t, 0x10ffff>));
-    }
+    std::string escapedPath = escapeJsonString(wideToUtf8(exePath));
 #else
 bool writeFile(string file, string exePath, bool isChrome) {
-    ofstream myfile;
+    ofstream myfile(file.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
+    if (!myfile.is_open()) return false;
+    std::string escapedPath = escapeJsonString(exePath);
 #endif
-    myfile.open(file, std::ios::out/*std::ofstream::trunc*/);
-    if (myfile.is_open()) {
-        myfile << "{\n";
-        myfile << "  \"name\": \"be.bosa.beidconnect\",\n";
-        myfile << "  \"description\": \"Access your eID in webapps\",\n";
-        myfile << "  \"path\": \"" << exePath << "\",\n";
-        myfile << "  \"type\": \"stdio\",\n";
-        if (isChrome) {
-            myfile << "  \"allowed_origins\": [\n";
-            myfile << "     \"chrome-extension://pencgnkbgaekikmiahiaakjdgaibiipp/\",\n";   // Chrome CRX ID
-            myfile << "     \"chrome-extension://ifdkechldgmcamjeenkbcddnjaikdlke/\",\n";
-            myfile << "     \"chrome-extension://cjhdnjahbjhicmbmejmcifaaiigbgjjd/\"\n";    // Edge CRX ID
-            myfile << "  ]\n";
-        }
-        else {
-            myfile << "  \"allowed_extensions\": [\n";
-            myfile << "     \"beidconnect@bosa.be\"\n";
-            myfile << "  ]\n";
-        }
-
-        myfile << "}\n";
-        myfile.close();
-        return true;
+    myfile << "{\n";
+    myfile << "  \"name\": \"be.bosa.beidconnect\",\n";
+    myfile << "  \"description\": \"Access your eID in webapps\",\n";
+    myfile << "  \"path\": \"" << escapedPath << "\",\n";
+    myfile << "  \"type\": \"stdio\",\n";
+    if (isChrome) {
+        myfile << "  \"allowed_origins\": [\n";
+        myfile << "     \"chrome-extension://pencgnkbgaekikmiahiaakjdgaibiipp/\",\n";   // Chrome CRX ID
+        myfile << "     \"chrome-extension://ifdkechldgmcamjeenkbcddnjaikdlke/\",\n";
+        myfile << "     \"chrome-extension://cjhdnjahbjhicmbmejmcifaaiigbgjjd/\"\n";    // Edge CRX ID
+        myfile << "  ]\n";
     }
-    return false;
+    else {
+        myfile << "  \"allowed_extensions\": [\n";
+        myfile << "     \"beidconnect@bosa.be\"\n";
+        myfile << "  ]\n";
+    }
+
+    myfile << "}\n";
+    myfile.close();
+    return myfile.good();
 }
 
 int runSetup(int argc, const char* argv[])
@@ -74,20 +99,28 @@ int runSetup(int argc, const char* argv[])
 
     wstring cmdLine = GetCommandLineW();
     size_t pos = cmdLine.find(L"-setup");
+    if (pos == wstring::npos || pos + 7 >= cmdLine.size())
+    {
+        log_error("BeidConnect Setup missing install folder argument");
+        return -1;
+    }
+    pos += 7;
     // MSI setup add a '"' (double quote) to the -setup content, need to remove it
-    if (cmdLine[pos + 7] == L'"')
+    if (cmdLine[pos] == L'"')
     {
         pos++;
     }
-    wstring installFolder = cmdLine.substr(pos + 7);
+    wstring installFolder = cmdLine.substr(pos);
+    if (installFolder.empty())
+    {
+        log_error("BeidConnect Setup empty install folder argument");
+        return -1;
+    }
     if (installFolder.back() != L'\\')
     {
         installFolder += L"\\";
     }
     exePath = installFolder + L"beidconnect.exe";
-
-    //escape all \ in json file or exe will not be found on windows
-    exePath = std::regex_replace(exePath, std::wregex(L"\\\\"), L"\\\\");
 
     if (chromeFilePath == L"") {
         chromeFilePath = wstring(installFolder) + L"chrome.json";
@@ -106,19 +139,24 @@ int runSetup(int argc, const char* argv[])
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-setup") == 0) {
+            if (i + 1 >= argc) {
+                log_error("BeidConnect Setup missing install folder argument");
+                return -1;
+            }
             //beidconnect -setup installFolder [chromeFilePath] [firefoxFilePath]
             installFolder = argv[++i];
         }
-        else if (i < argc && chromeFilePath == "") {
+        else if (chromeFilePath == "") {
             chromeFilePath = string(argv[i]) + "/be.bosa.beidconnect.json";
         }
-        else if (i < argc && firefoxFilePath == "") {
+        else if (firefoxFilePath == "") {
             firefoxFilePath = string(argv[i]) + "/be.bosa.beidconnect.json";
         }
     }
 
-    if (installFolder == NULL) {
-        return (0);
+    if (installFolder == NULL || installFolder[0] == '\0') {
+        log_error("BeidConnect Setup missing install folder argument");
+        return -1;
     }
 
     //log_info("install folder: <%s>", installFolder);

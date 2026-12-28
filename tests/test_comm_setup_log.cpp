@@ -243,7 +243,7 @@ TEST(SetupTest, RunSetupGeneratesValidChromeAndFirefoxManifests)
 }
 
 // ISSUE-21: runSetup returns 0 when -setup has no installFolder argument
-BEID_BUG_TEST(SetupTest, ISSUE21_RunSetupMissingInstallFolderReturnsError)
+TEST(SetupTest, ISSUE21_RunSetupMissingInstallFolderReturnsError)
 {
     const char* argv[] = {"beidconnect", "-setup"};
     EXPECT_NE(runSetup(2, argv), 0);
