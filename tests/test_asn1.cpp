@@ -159,7 +159,7 @@ TEST(Asn1Test, EncodeListCreatesValidDerSequenceOfTwoIntegers)
 }
 
 // ISSUE-05: null/empty input, extended tag past offset 4, and out-of-bounds length
-BEID_BUG_TEST(Asn1Test, ISSUE05_GetItemRejectsNullAndEmptyBuffer)
+TEST(Asn1Test, ISSUE05_GetItemRejectsNullAndEmptyBuffer)
 {
     ASN1_ITEM item{};
     EXPECT_NE(asn1_get_item(nullptr, 0, "\1", &item), 0);
@@ -167,7 +167,7 @@ BEID_BUG_TEST(Asn1Test, ISSUE05_GetItemRejectsNullAndEmptyBuffer)
     EXPECT_NE(asn1_get_item(&dummy, 0, "\1", &item), 0);
 }
 
-BEID_BUG_TEST(Asn1Test, ISSUE05_GetItemRejectsLengthExceedingBuffer)
+TEST(Asn1Test, ISSUE05_GetItemRejectsLengthExceedingBuffer)
 {
     // SEQUENCE claiming length 100 in a 4-byte buffer
     const std::vector<unsigned char> truncated = {0x30, 0x64, 0x02, 0x01};
@@ -175,7 +175,7 @@ BEID_BUG_TEST(Asn1Test, ISSUE05_GetItemRejectsLengthExceedingBuffer)
     EXPECT_EQ(asn1_get_item(truncated.data(), truncated.size(), "\1", &item), E_ASN_INCOMPLETE);
 }
 
-BEID_BUG_TEST(Asn1Test, ISSUE05_FindItemHandlesExtendedTagPastOffset4)
+TEST(Asn1Test, ISSUE05_FindItemHandlesExtendedTagPastOffset4)
 {
     // 6-byte prefix (OCTET_STRING of 4 bytes), then extended context tag [31] (0x9F 0x1F) with 1-byte value
     const std::vector<unsigned char> tlvs = {

@@ -63,303 +63,245 @@ std::string oid2str(unsigned char* p_data, size_t l_data)
 
 /* e.g. path = "\1\1\2" */
 /* skips a number of items */
-int skip_item(unsigned char* in, size_t l_in, unsigned int n, unsigned char** out, size_t* l_out)
+/* e.g. path = "\1\1\2" */
+/* Parse one TLV header starting at offset *pos within [0, total_len). */
+static int parse_tlv_header(const unsigned char* content,
+                            size_t total_len,
+                            size_t pos,
+                            unsigned int* out_classtag,
+                            unsigned int* out_type,
+                            unsigned int* out_tagnum,
+                            size_t* out_data_pos,
+                            size_t* out_data_len,
+                            size_t* out_next_pos)
 {
-	//int ret = 0;
-	unsigned int  /*classtag, type,*/ tag, l = 0;
-	unsigned char* p = in;
-	unsigned char* end = in + l_in - 1;  //points to last byte from input stream
-	unsigned int i, j;
-	unsigned int l_tag;
-	unsigned int l_len;
-	//int indefinite = 0;
+	if (content == nullptr || pos >= total_len)
+		return E_ASN_INCOMPLETE;
 
-	for (i = 1; i < n; i++)
+	unsigned int classtag = content[pos] & CLASS_MASK;
+	unsigned int type = content[pos] & TYPE_MASK;
+	unsigned int tagnum = content[pos] & TAG_MASK;
+	pos++;
+
+	if (tagnum == TAG_MASK)
 	{
-		//classtag = *p & CLASS_MASK;
-		//type = *p & TYPE_MASK;
-		tag = *p & TAG_MASK;
-
-		if (tag == TAG_MASK)
+		tagnum = 0;
+		unsigned int l_tag = 0;
+		unsigned char b = 0;
+		do
 		{
-			/* tag = sequence of 7 bit values */
-			tag = 0;
-			l_tag = 0;
-			do
-			{
-				p++;
-				l_tag++;
-				if (l_tag > 4)
-					/* tag has length > 4 times 7 bit */
-					return (E_ASN_TAG_LEN);
-				tag = (tag << 7) | (*p & LEN_MASK);
-			} while ((*p & EXT_LEN) && (p < end));
-		}
-
-		if (p > end) //???check this: if p==end and length = 0, this could be the case for a NULL element, otherwise p should be < end
-			return (E_ASN_INCOMPLETE);
-
-		/* get length of asn1_item */
-		p++;
-		l = l_len = (unsigned int)*p;
-		if (l_len & EXT_LEN)
-		{
-			if ((l_len &= LEN_MASK) > 4)
-				return (E_ASN_BAD_LEN);
-			//if (l_len == 0)
-			//    /* indefinite length */
-			//    indefinite = 1;
-			l = 0;
-			for (j = 0; j < l_len; j++)
-			{
-				p++;
-				if (p > end)
-					return (E_ASN_INCOMPLETE);
-				l = (l << 8) | *p;
-			}
-		}
-
-		/* skip tag, length and data to get next item */
-		p = p + l + 1;
-		if (p > end)
-			return (E_ASN_ITEM_NOT_FOUND);
+			if (pos >= total_len)
+				return E_ASN_INCOMPLETE;
+			l_tag++;
+			if (l_tag > 4)
+				return E_ASN_TAG_LEN;
+			b = content[pos++];
+			tagnum = (tagnum << 7) | (b & LEN_MASK);
+		} while (b & EXT_LEN);
 	}
 
-	*out = p;
-	*l_out = l_in - (unsigned int)(*out - in);
+	if (pos >= total_len)
+		return E_ASN_INCOMPLETE;
 
-	return (0);
+	unsigned int len_byte = content[pos++];
+	size_t data_len = 0;
+	if (len_byte & EXT_LEN)
+	{
+		unsigned int l_len = len_byte & LEN_MASK;
+		if (l_len == 0 || l_len > 4)
+			return E_ASN_BAD_LEN;
+		if (l_len > total_len - pos)
+			return E_ASN_INCOMPLETE;
+		for (unsigned int j = 0; j < l_len; j++)
+		{
+			data_len = (data_len << 8) | content[pos++];
+		}
+	}
+	else
+	{
+		data_len = len_byte;
+	}
+
+	if (data_len > total_len - pos)
+		return E_ASN_INCOMPLETE;
+
+	*out_classtag = classtag;
+	*out_type = type;
+	*out_tagnum = tagnum;
+	*out_data_pos = pos;
+	*out_data_len = data_len;
+	*out_next_pos = pos + data_len;
+	return 0;
+}
+
+/* skips a number of items */
+int skip_item(unsigned char* in, size_t l_in, unsigned int n, unsigned char** out, size_t* l_out)
+{
+	if (in == nullptr || out == nullptr || l_out == nullptr)
+		return E_ASN_INVALID;
+
+	size_t pos = 0;
+	for (unsigned int i = 1; i < n; i++)
+	{
+		if (pos >= l_in)
+			return E_ASN_ITEM_NOT_FOUND;
+
+		unsigned int classtag = 0, type = 0, tagnum = 0;
+		size_t data_pos = 0, data_len = 0, next_pos = 0;
+		int ret = parse_tlv_header(in, l_in, pos, &classtag, &type, &tagnum, &data_pos, &data_len, &next_pos);
+		if (ret != 0)
+			return ret;
+
+		pos = next_pos;
+	}
+
+	if (pos >= l_in)
+		return E_ASN_ITEM_NOT_FOUND;
+
+	*out = in + pos;
+	*l_out = l_in - pos;
+	return 0;
 }
 
 
 int asn1_get_item(const unsigned char* content, size_t len, const char* path, ASN1_ITEM* item)
 {
-	unsigned int  classtag = 0;
+	if (item == nullptr)
+		return E_ASN_INVALID;
+	memset(item, 0, sizeof(ASN1_ITEM));
+
+	if (content == nullptr || len == 0 || path == nullptr)
+		return E_ASN_INVALID;
+
+	unsigned int classtag = 0;
 	unsigned int type = 0;
 	unsigned int tag = 0;
-	unsigned char* p = (unsigned char*)content;
+	unsigned char* p = const_cast<unsigned char*>(content);
 	size_t l = len;
-	size_t l_data;
-	unsigned char* end = (unsigned char*)content + len - 1;
-	unsigned char* P = (unsigned char*)path;
-	//int indefinite = 0;
-	int ret = 0;
-
-	memset(item, 0, sizeof(ASN1_ITEM));
+	size_t l_data = 0;
+	const unsigned char* P = reinterpret_cast<const unsigned char*>(path);
 
 	for (; *P; P++)
 	{
-		ret = skip_item(p, l, *P, &p, &l);
+		int ret = skip_item(p, l, *P, &p, &l);
 		if (ret)
-			return (ret);
+			return ret;
 
-		/* check if we are decoding inside a BIT STRING: tag == parent_tag */
-		/* first octet of bit string is the number od unused bits at the end of the bitstring */
-		/* in CER/DER: unused bits are always zero */
-		/* !!! if we are to look inside BITSTRING and unencoded bits are 0, then we skip the uncoded bits and move to next byte inside bitstring */
-		if ((tag == 0x03) && (*p == 0) && (*(P + 1) != 0))
+		/* check if we are decoding inside a BIT STRING: skip zero unused-bits byte */
+		if ((tag == 0x03) && (l > 0) && (*p == 0) && (*(P + 1) != 0))
 		{
-			// in case if bit string, we just omit the unused bits if they are zero
 			p++;
 			l--;
 		}
 
-		classtag = *p & CLASS_MASK;
-		type = *p & TYPE_MASK;
-		tag = *p & TAG_MASK;
+		size_t data_pos = 0, next_pos = 0;
+		ret = parse_tlv_header(p, l, 0, &classtag, &type, &tag, &data_pos, &l_data, &next_pos);
+		if (ret)
+			return ret;
 
-		if (tag == TAG_MASK)
-		{
-			/* tag = sequence of 7 bit values */
-			tag = 0;
-			do
-			{
-				p++;
-				if (p > content + 4)
-					return (E_ASN_TAG_LEN);
-				tag = (tag << 7) | (*p & LEN_MASK);
-			} while ((*p & EXT_LEN) && (p < end));
-		}
-
-		if (p == end) //????
-			return (E_ASN_INCOMPLETE);
-
-		p++;
-		l = l_data = (unsigned int)*p;
-		if (l_data & EXT_LEN)
-		{
-			if ((l_data &= LEN_MASK) > 4)
-				return (E_ASN_BAD_LEN);
-			//if (l_data == 0)
-			//    indefinite = 1;
-			l = 0;
-			while (l_data--)
-			{
-				p++;
-				if (p > end)
-					return (E_ASN_INCOMPLETE);
-				l = (l << 8) | *p;
-			}
-		}
-		p++;
+		item->p_raw = p;
+		item->l_raw = next_pos;
+		p = p + data_pos;
+		l = l_data;
 	}
 
 	/* p_data points to element itself after length encoding, not the tag */
 	item->p_data = p;
 	item->l_data = l;
-	/* construct tag: bit 1 and 2 for class, bit 3 for primitiv or structured and tagnumùber from bit 4-32 = 29 bits for number encoding */
+	/* construct tag: bit 1 and 2 for class, bit 3 for primitive or structured and tagnumber from bit 4-32 = 29 bits */
 	item->tag = (classtag >> 6) | (type >> 3) | (tag << 3);
 
-	return (0);
+	return 0;
 }
 
 
 //preliminary version to find items with particular TAG in linear list of ASN1 items
 int asn1_find_item(const unsigned char* content, size_t len, unsigned int findtag, ASN1_ITEM* item)
 {
-	unsigned int  classtag, type, tagnum, tag = 0;
-	unsigned char* p = (unsigned char*)content;
-	size_t l = len;
-	unsigned int l_data;
-	unsigned char* end = (unsigned char*)content + len - 1;
-	//int indefinite = 0;
-	int found = 0;
-	//int ret = 0;
-
+	if (item == nullptr)
+		return E_ASN_INVALID;
 	memset(item, 0, sizeof(ASN1_ITEM));
 
-	do
+	if (content == nullptr || len == 0)
+		return E_ASN_ITEM_NOT_FOUND;
+
+	size_t pos = 0;
+	while (pos < len)
 	{
-		if ((p == 0) || (len == 0))
-			return (E_ASN_ITEM_NOT_FOUND);
+		unsigned int classtag = 0, type = 0, tagnum = 0;
+		size_t data_pos = 0, data_len = 0, next_pos = 0;
+		int ret = parse_tlv_header(content, len, pos, &classtag, &type, &tagnum, &data_pos, &data_len, &next_pos);
+		if (ret != 0)
+			return ret;
 
-		classtag = *p & CLASS_MASK;
-		type = *p & TYPE_MASK;
-		tagnum = *p & TAG_MASK;
-
-		if (tagnum == TAG_MASK)
-		{
-			/* tagnum = sequence of 7 bit values */
-			tagnum = 0;
-			do
-			{
-				p++;
-				if (p > content + 4)
-					return (E_ASN_TAG_LEN);
-				tagnum = (tagnum << 7) | (*p & LEN_MASK);
-			} while ((*p & EXT_LEN) && (p < end));
-		}
-
-		tag = (classtag >> 6) | (type >> 3) | (tagnum << 3);
-
-		if (p == end) //????
-			return (E_ASN_INCOMPLETE);
-
-		p++;
-		l = l_data = (unsigned int)*p;
-		if (l_data & EXT_LEN)
-		{
-			if ((l_data &= LEN_MASK) > 4)
-				return (E_ASN_BAD_LEN);
-			//if (l_data == 0)
-			//    indefinite = 1;
-			l = 0;
-			while (l_data--)
-			{
-				p++;
-				if (p > end)
-					return (E_ASN_INCOMPLETE);
-				l = (l << 8) | *p;
-			}
-		}
-
+		unsigned int tag = (classtag >> 6) | (type >> 3) | (tagnum << 3);
 		if (findtag == tag)
 		{
-			//point to value
-			p++;
-			found = 1;
+			item->p_raw = const_cast<unsigned char*>(content + pos);
+			item->l_raw = next_pos - pos;
+			item->p_data = const_cast<unsigned char*>(content + data_pos);
+			item->l_data = data_len;
+			item->tag = findtag;
+			return 0;
 		}
-		else
-			//point to next item
-			p = p + l + 1;
 
-		if (p > end)
-			return (E_ASN_ITEM_NOT_FOUND);
-	} while (found == 0);
+		pos = next_pos;
+	}
 
-	if (!found)
-		return (E_ASN_ITEM_NOT_FOUND);
-
-	item->p_data = p;
-	item->l_data = l;
-	item->tag = findtag;
-
-	return (0);
+	return E_ASN_ITEM_NOT_FOUND;
 }
 
 
 int asn1_find_item_simple(const unsigned char* content, size_t len, unsigned int findtag, ASN1_ITEM* item)
 {
-	unsigned int  tag = 0;
-	unsigned char* p = (unsigned char*)content;
-	size_t l = len;
-	unsigned int l_data;
-	unsigned char* end = (unsigned char*)content + len - 1;
-	//int indefinite = 0;
-	int found = 0;
-
+	if (item == nullptr)
+		return E_ASN_INVALID;
 	memset(item, 0, sizeof(ASN1_ITEM));
 
-	do
+	if (content == nullptr || len == 0)
+		return E_ASN_ITEM_NOT_FOUND;
+
+	size_t pos = 0;
+	while (pos < len)
 	{
-		if ((p == 0) || (len == 0))
-			return (E_ASN_ITEM_NOT_FOUND);
+		unsigned int tag = content[pos++];
+		if (pos >= len)
+			return E_ASN_INCOMPLETE;
 
-		tag = *p;
-
-		if (p == end) //????
-			return (E_ASN_INCOMPLETE);
-
-		p++;
-		l = l_data = (unsigned int)*p;
-		if (l_data & EXT_LEN)
+		unsigned int len_byte = content[pos++];
+		size_t data_len = 0;
+		if (len_byte & EXT_LEN)
 		{
-			if ((l_data &= LEN_MASK) > 4)
-				return (E_ASN_BAD_LEN);
-			//if (l_data == 0)
-			//    indefinite = 1;
-			l = 0;
-			while (l_data--)
+			unsigned int l_len = len_byte & LEN_MASK;
+			if (l_len == 0 || l_len > 4)
+				return E_ASN_BAD_LEN;
+			if (l_len > len - pos)
+				return E_ASN_INCOMPLETE;
+			for (unsigned int j = 0; j < l_len; j++)
 			{
-				p++;
-				if (p > end)
-					return (E_ASN_INCOMPLETE);
-				l = (l << 8) | *p;
+				data_len = (data_len << 8) | content[pos++];
 			}
 		}
+		else
+		{
+			data_len = len_byte;
+		}
+
+		if (data_len > len - pos)
+			return E_ASN_INCOMPLETE;
 
 		if (findtag == tag)
 		{
-			//point to value
-			p++;
-			found = 1;
+			item->p_data = const_cast<unsigned char*>(content + pos);
+			item->l_data = data_len;
+			item->tag = findtag;
+			return 0;
 		}
-		else
-			//point to next item
-			p = p + l + 1;
 
-		if (p > end)
-			return (E_ASN_ITEM_NOT_FOUND);
-	} while (found == 0);
+		pos += data_len;
+	}
 
-	if (!found)
-		return (E_ASN_ITEM_NOT_FOUND);
-
-	item->p_data = p;
-	item->l_data = l;
-	item->tag = findtag;
-
-	return (0);
+	return E_ASN_ITEM_NOT_FOUND;
 }
 
 
