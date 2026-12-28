@@ -302,7 +302,7 @@ TEST(VirtualCardTest, LogonAndSignExpectedBehavior)
 }
 
 // ISSUE-16: BEIDCard::readFile ignores error SW (e.g., 0x6982/0x6A82) and returns empty CardFile
-BEID_BUG_TEST(BeidCardTest, ISSUE16_ReadFileThrowsOnErrorStatusWord)
+TEST(BeidCardTest, ISSUE16_ReadFileThrowsOnErrorStatusWord)
 {
     auto reader = std::make_shared<beidtest::MockCardReader>();
     reader->customApduHandler = [](const CardAPDU& cmd) -> CardAPDUResponse {

@@ -441,6 +441,11 @@ std::shared_ptr<const CardFile> BEIDCard::readFile(CardFileReadOptimization opti
             //we wanted to read data that is not there so we stop reading and return what we have received so far
             break;
         }
+        else if (r.getSW() != 0x9000)
+        {
+            log_error("%s: E: Card returns SW(%04X)", __func__, r.getSW());
+            throw CardException(r.getSW());
+        }
         else if (r.getDataLen() == 0)
             break;
 
@@ -456,22 +461,27 @@ std::shared_ptr<const CardFile> BEIDCard::readFile(CardFileReadOptimization opti
         if (firstRead && optimization == CardFileReadOptimization::DEREncodedCertificate)
         {
             // All certificates stored in the card are DER encoded (not Base 64) and padded to a fixed length.
-            // One's the first packet retrieved, we can calculate the "real" length of the certificate.
-            // This avoid reading the padding bytes and can reduce the read operations on the card.
-            // 
-            // The Length field in a TLV triplet identifies the number of bytes encoded in the Value field.
-            // The Value field contains the content being sent between computers.
-            // If the Value field contains fewer than 128 bytes, the Length field requires only one byte.
-            // Bit 7 of the Length field is zero (0) and the remaining bits identify the number of bytes of content being sent.
-            // If the Value field contains more than 127 bytes, bit 7 of the Length field is one (1) and the remaining bits identify the number of bytes needed to contain the length.
-            p_maxReadlen = (r.getData()[2] << 8) + r.getData()[3];
-            if (p_maxReadlen == 0)
+            // Once the first packet is retrieved, calculate the exact DER length when possible.
+            const auto& firstData = r.getData();
+            if (firstData.size() >= 2 && firstData[0] == 0x30)
+            {
+                unsigned char lenByte = firstData[1];
+                if ((lenByte & 0x80) == 0)
+                {
+                    p_maxReadlen = static_cast<size_t>(lenByte) + 2;
+                }
+                else if (lenByte == 0x81 && firstData.size() >= 3)
+                {
+                    p_maxReadlen = static_cast<size_t>(firstData[2]) + 3;
+                }
+                else if (lenByte == 0x82 && firstData.size() >= 4)
+                {
+                    p_maxReadlen = (static_cast<size_t>(firstData[2]) << 8) + firstData[3] + 4;
+                }
+            }
+            else if (firstData.size() >= 1 && firstData[0] == 0x00)
             {
                 return std::make_shared<CardFile>("");
-            }
-            else if (p_maxReadlen > 0)
-            {
-                p_maxReadlen += 4;
             }
             firstRead = false;
         }
