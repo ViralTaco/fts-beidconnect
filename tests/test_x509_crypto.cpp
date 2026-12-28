@@ -46,7 +46,7 @@ TEST(X509UtilTest, GetKeyInfoReturnsNotFoundForCertWithoutSpki)
 }
 
 // ISSUE-09: getKeyInfo only checks ret == E_ASN_ITEM_NOT_FOUND, dereferencing uninitialized ASN1_ITEM on other errors
-BEID_BUG_TEST(X509UtilTest, ISSUE09_GetKeyInfoRejectsTruncatedDerWithoutUB)
+TEST(X509UtilTest, ISSUE09_GetKeyInfoRejectsTruncatedDerWithoutUB)
 {
     const std::vector<unsigned char> truncated = {0x30, 0x82};
     int keyType = -1;

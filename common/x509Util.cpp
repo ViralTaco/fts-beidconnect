@@ -340,44 +340,56 @@
 
 int getKeyInfo(const unsigned char *cert, size_t l_cert, int *keyType, size_t *keySize)
 {
-   int ret = 0;
-   ASN1_ITEM keyinfo, keyalg, key;
+   if (cert == nullptr || l_cert == 0 || keyType == nullptr || keySize == nullptr) {
+      return E_ASN_INVALID;
+   }
 
-   ret = asn1_get_item((unsigned char*) cert, l_cert, X509_KEYINFO, &keyinfo);
-   if (ret == E_ASN_ITEM_NOT_FOUND) {
-      // could not find SubjectPublicKeyInfo
+   int ret = 0;
+   ASN1_ITEM keyinfo = {};
+   ASN1_ITEM keyalg = {};
+   ASN1_ITEM key = {};
+
+   ret = asn1_get_item(cert, l_cert, X509_KEYINFO, &keyinfo);
+   if (ret != 0) {
       return ret;
    }
 
-   ret = asn1_get_item(keyinfo.p_data, keyinfo.l_data, "\1\1" , &keyalg);
-   if (ret == E_ASN_ITEM_NOT_FOUND) {
+   ret = asn1_get_item(keyinfo.p_data, keyinfo.l_data, "\1\1", &keyalg);
+   if (ret != 0) {
       return ret;
    }
 
    if (keyalg.tag != ASN_OID) {
-      return E_ASN_ITEM_NOT_FOUND;
+      return E_ASN_BAD_TAG;
    }
- 
-   std::string oid = oid2str(keyalg.p_data, keyalg.l_data);
-   if (oid=="1.2.840.113549.1.1.1") {
-      *keyType = X509_KEYTYPE_RSA;
 
+   std::string oid = oid2str(keyalg.p_data, keyalg.l_data);
+   if (oid == "1.2.840.113549.1.1.1") {
       ret = asn1_get_item(keyinfo.p_data, keyinfo.l_data, "\2\1\1", &key);
-      if (ret == E_ASN_ITEM_NOT_FOUND) {
+      if (ret != 0) {
          return ret;
       }
-      *keySize = key.l_data;
+      *keyType = X509_KEYTYPE_RSA;
+      size_t modLen = key.l_data;
+      if (modLen > 1 && key.p_data != nullptr && key.p_data[0] == 0x00) {
+         modLen--;
+      }
+      *keySize = modLen;
+      return 0;
    }
-   else if (oid=="1.2.840.10045.2.1") {
-      *keyType = X509_KEYTYPE_EC;
+   else if (oid == "1.2.840.10045.2.1") {
       ret = asn1_get_item(keyinfo.p_data, keyinfo.l_data, "\2", &key);
-      if (ret == E_ASN_ITEM_NOT_FOUND) {
+      if (ret != 0) {
          return ret;
       }
-#pragma message ("review this since this might not be 100% correct XXXXXX")
-      *keySize = key.l_data - 1; // -1 byte for unused bits in BITSRING
+      if (key.l_data < 1) {
+         return E_ASN_INVALID;
+      }
+      *keyType = X509_KEYTYPE_EC;
+      *keySize = key.l_data - 1; // -1 byte for unused bits in BITSTRING
+      return 0;
    }
-   
-   return ret;
+
+   return E_ASN_ITEM_NOT_FOUND;
 }
 
