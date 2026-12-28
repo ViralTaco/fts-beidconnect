@@ -16,7 +16,7 @@
 
 class DebugStackTrace
 {
-    static std::vector<const char*> /*DebugStackTrace::*/stack;
+    static thread_local std::vector<const char*> stack;
 
 public:
     DebugStackTrace(const char* function);

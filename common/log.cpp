@@ -3,6 +3,7 @@
 #include <time.h>
 #include <string.h>
 #include <stdarg.h>
+#include <mutex>
 #include "log.hpp"
 #include "general.h"
 
@@ -15,9 +16,33 @@
  * Globals
  *
  ******************************************************************************/
+namespace {
+std::mutex g_logMutex;
+}
+
 char g_szLogFile[MAX_PATH] = "";
-int g_logStdOut;
-int g_logErrorStdOut;
+int g_logStdOut = 0;
+int g_logErrorStdOut = 0;
+
+/******************************************************************************
+ *
+ * Helpers
+ *
+ ******************************************************************************/
+static void format_log_message(char* buf, size_t buf_size, const char* fmt, va_list args)
+{
+    if (buf_size == 0)
+        return;
+    buf[0] = '\0';
+    if (fmt == nullptr)
+        return;
+#ifdef _WIN32
+    _vsnprintf(buf, buf_size - 1, fmt, args);
+    buf[buf_size - 1] = '\0';
+#else
+    vsnprintf(buf, buf_size, fmt, args);
+#endif
+}
 
 /******************************************************************************
  *
@@ -26,9 +51,20 @@ int g_logErrorStdOut;
  ******************************************************************************/
 void log_init(const char *pszLogFile, int logStdOut, int logErrorStdOut)
 {
-    strncpy(g_szLogFile, pszLogFile, sizeof(g_szLogFile));
-    g_logStdOut = logStdOut;
-    g_logErrorStdOut = logErrorStdOut;
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        if (pszLogFile != nullptr)
+        {
+            strncpy(g_szLogFile, pszLogFile, sizeof(g_szLogFile) - 1);
+            g_szLogFile[sizeof(g_szLogFile) - 1] = '\0';
+        }
+        else
+        {
+            g_szLogFile[0] = '\0';
+        }
+        g_logStdOut = logStdOut;
+        g_logErrorStdOut = logErrorStdOut;
+    }
     log_info("************* beidconnect " BEIDCONNECT_VERSION " *************");
 }
 
@@ -39,48 +75,43 @@ void log_init(const char *pszLogFile, int logStdOut, int logErrorStdOut)
  ******************************************************************************/
 void log_info_(const char *string, ...)
 {
+    if (string == nullptr)
+        return;
+
 #if defined(DEBUG) && defined(_WIN32)
-    static char buf2[0x4000];
-    va_list args2;
-    va_start(args2, string);                       // get args from param-string
-    _vsnprintf(buf2, sizeof(buf2), string, args2); // convert to string
-    OutputDebugStringA(buf2);
-    OutputDebugStringA("\n");
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        static char buf2[0x4000];
+        va_list args2;
+        va_start(args2, string);
+        format_log_message(buf2, sizeof(buf2), string, args2);
+        va_end(args2);
+        OutputDebugStringA(buf2);
+        OutputDebugStringA("\n");
+    }
 #endif
 
 #ifdef LOG_INFO
+    std::lock_guard<std::mutex> lock(g_logMutex);
     static char buf[0x4000];
+    if (g_szLogFile[0] == '\0')
+        return;
+    FILE *fp = fopen(g_szLogFile, "a");
+    if (fp == nullptr)
+        return;
+
     va_list args;
-    FILE *fp;
-    // EnterCriticalSection(&g_cs);
-    if (strcmp(g_szLogFile, "") == 0)
-        goto cleanup;
-    if ((fp = fopen(g_szLogFile, "a")) == NULL)
-        goto cleanup;
+    va_start(args, string);
+    format_log_message(buf, sizeof(buf), string, args);
+    va_end(args);
 
-    va_start(args, string); // get args from param-string
-#ifdef _WIN32
-    _vsnprintf(buf, sizeof(buf), string, args); // convert to string
-#else
-    vsnprintf(buf, sizeof(buf), string, args); // convert to string
-#endif
-    va_end(args); // free arguments
-
-#ifdef _WIN32
     fprintf(fp, "%s", buf);
-#else
-    fprintf(fp, "%s", buf);
-#endif
     fclose(fp);
 
 #ifdef _DEBUG
     if (g_logStdOut)
-        printf("%s", buf);
+        fprintf(stderr, "%s", buf);
 #endif
-
-cleanup:
-    // LeaveCriticalSection(&g_cs);
-    return;
 #endif
 }
 
@@ -91,50 +122,44 @@ cleanup:
  ******************************************************************************/
 void log_info(const char *string, ...)
 {
+    if (string == nullptr)
+        return;
+
 #if defined(DEBUG) && defined(_WIN32)
-    static char buf2[0x4000];
-    va_list args2;
-    va_start(args2, string);                       // get args from param-string
-    _vsnprintf(buf2, sizeof(buf2), string, args2); // convert to string
-    OutputDebugStringA(buf2);
-    OutputDebugStringA("\n");
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        static char buf2[0x4000];
+        va_list args2;
+        va_start(args2, string);
+        format_log_message(buf2, sizeof(buf2), string, args2);
+        va_end(args2);
+        OutputDebugStringA(buf2);
+        OutputDebugStringA("\n");
+    }
 #endif
 
 #ifdef LOG_INFO
+    std::lock_guard<std::mutex> lock(g_logMutex);
     static char buf[0x4000];
+    if (g_szLogFile[0] == '\0')
+        return;
+    FILE *fp = fopen(g_szLogFile, "a");
+    if (fp == nullptr)
+        return;
+
     va_list args;
-    FILE *fp;
-    // EnterCriticalSection(&g_cs);
-    if (strcmp(g_szLogFile, "") == 0)
-        goto cleanup;
-    if ((fp = fopen(g_szLogFile, "a")) == NULL)
-        goto cleanup;
+    va_start(args, string);
+    format_log_message(buf, sizeof(buf), string, args);
+    va_end(args);
 
-    va_start(args, string); // get args from param-string
-#ifdef _WIN32
-    _vsnprintf(buf, sizeof(buf), string, args); // convert to string
-#else
-    vsnprintf(buf, sizeof(buf), string, args); // convert to string
-#endif
-    va_end(args); // free arguments
-
-#ifdef _WIN32
     fprintf(fp, "%s\n", buf);
-#else
-    fprintf(fp, "%s\n", buf);
-#endif
     fclose(fp);
 
-    // #ifdef _DEBUG
     if (g_logStdOut)
-        printf("%s\n", buf);
-    // #endif
-
-cleanup:
-    // LeaveCriticalSection(&g_cs);
-    return;
+        fprintf(stderr, "%s\n", buf);
 #endif
 }
+
 /******************************************************************************
  *
  * log_error
@@ -142,53 +167,57 @@ cleanup:
  ******************************************************************************/
 void log_error(const char *string, ...)
 {
+    if (string == nullptr)
+        return;
+
 #if defined(DEBUG) && defined(_WIN32)
-    static char buf2[0x4000];
-    va_list args2;
-    va_start(args2, string);                       // get args from param-string
-    _vsnprintf(buf2, sizeof(buf2), string, args2); // convert to string
-    OutputDebugStringA(buf2);
-    OutputDebugStringA("\n");
+    {
+        std::lock_guard<std::mutex> lock(g_logMutex);
+        static char buf2[0x4000];
+        va_list args2;
+        va_start(args2, string);
+        format_log_message(buf2, sizeof(buf2), string, args2);
+        va_end(args2);
+        OutputDebugStringA(buf2);
+        OutputDebugStringA("\n");
+    }
 #endif
 
+    std::lock_guard<std::mutex> lock(g_logMutex);
     static char buf[0x4000];
-    char timestring[20];
-    va_list args;
-    FILE *fp;
+    char timestring[32] = "";
     time_t rawtime;
-    struct tm *timeinfo;
-    // EnterCriticalSection(&g_cs);
+    struct tm tm_buf;
+    struct tm *timeinfo = nullptr;
 
     time(&rawtime);
-    timeinfo = localtime(&rawtime);
-    strftime(timestring, 20, "%x-%X", timeinfo);
-
-    if (strcmp(g_szLogFile, "") == 0)
-        goto cleanup;
-    if ((fp = fopen(g_szLogFile, "a")) == NULL)
-        goto cleanup;
-
-    va_start(args, string); // get args from param-string
 #ifdef _WIN32
-    _vsnprintf(buf, sizeof(buf), string, args); // convert to string
+    if (localtime_s(&tm_buf, &rawtime) == 0)
+        timeinfo = &tm_buf;
 #else
-    vsnprintf(buf, sizeof(buf), string, args); // convert to string
+    timeinfo = localtime_r(&rawtime, &tm_buf);
 #endif
-    va_end(args); // free arguments
+    if (timeinfo != nullptr)
+    {
+        strftime(timestring, sizeof(timestring), "%x-%X", timeinfo);
+    }
 
-#ifdef _WIN32
+    if (g_szLogFile[0] == '\0')
+        return;
+    FILE *fp = fopen(g_szLogFile, "a");
+    if (fp == nullptr)
+        return;
+
+    va_list args;
+    va_start(args, string);
+    format_log_message(buf, sizeof(buf), string, args);
+    va_end(args);
+
     fprintf(fp, "%s %s \n", timestring, buf);
-#else
-    fprintf(fp, "%s %s \n", timestring, buf);
-#endif
     fclose(fp);
 
 #ifdef _DEBUG
     if (g_logErrorStdOut)
-        printf("%s\n", buf);
+        fprintf(stderr, "%s\n", buf);
 #endif
-
-cleanup:
-    // LeaveCriticalSection(&g_cs);
-    return;
 }

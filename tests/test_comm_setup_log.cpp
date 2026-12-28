@@ -266,7 +266,7 @@ TEST(DebugStackTraceTest, TracksNestedFunctionScopes)
 }
 
 // ISSUE-12: DebugStackTrace::dump() passes stack string as format string to log_info()
-BEID_BUG_TEST(DebugStackTraceTest, ISSUE12_DumpIsSafeWithFormatSpecifiersInName)
+TEST(DebugStackTraceTest, ISSUE12_DumpIsSafeWithFormatSpecifiersInName)
 {
     const fs::path tmpLog = fs::temp_directory_path() / "beidconnect_test_fmt.log";
     fs::remove(tmpLog);

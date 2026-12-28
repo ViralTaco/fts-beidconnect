@@ -9,7 +9,7 @@
 #include "debughelper.hpp"
 #include "log.hpp"
 
-std::vector<const char*> DebugStackTrace::stack;
+thread_local std::vector<const char*> DebugStackTrace::stack;
 
 DebugStackTrace::DebugStackTrace(const char* functionName)
 {
@@ -18,12 +18,15 @@ DebugStackTrace::DebugStackTrace(const char* functionName)
 
 DebugStackTrace::~DebugStackTrace()
 {
-    stack.pop_back();
+    if (!stack.empty())
+    {
+        stack.pop_back();
+    }
 }
 
 void DebugStackTrace::dump()
 {
-    log_info(GetStack().c_str());
+    log_info("%s", GetStack().c_str());
 }
 
 std::string DebugStackTrace::GetStack()
