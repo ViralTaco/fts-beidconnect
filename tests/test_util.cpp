@@ -29,7 +29,7 @@ TEST(UtilTest, IsEqualRejectsDifferentLengthOrContent)
     EXPECT_EQ(isEqual("BEID", 4, "BEIE", 4), 0);
 }
 
-BEID_BUG_TEST(UtilTest, ISSUE24_IsEqualHandlesEmbeddedNullBytes)
+TEST(UtilTest, ISSUE24_IsEqualHandlesEmbeddedNullBytes)
 {
     const char a[] = {'a', '\0', 'b'};
     const char b[] = {'a', '\0', 'c'};

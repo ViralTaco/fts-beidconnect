@@ -56,15 +56,15 @@ public:
     {
         stack = DebugStackTrace::GetStack();
     }
-    virtual const char* what() const noexcept
+    virtual const char* what() const noexcept override
     {
         return "SCard Exception";
     }
-    inline const LONG getSCardResult() const
+    inline LONG getSCardResult() const
     {
         return SCardResult;
     }
-    inline const SCardException_Code getCode() const
+    inline SCardException_Code getCode() const
     {
         return code;
     }
@@ -153,15 +153,15 @@ public:
     {
         stack = DebugStackTrace::GetStack();
     }
-    virtual const char* what() const noexcept
+    virtual const char* what() const noexcept override
     {
         return "Card Exception";
     }
-    inline const uint16_t getSW() const
+    inline uint16_t getSW() const
     {
         return SW;
     }
-    inline const CardException_Code getCode() const
+    inline CardException_Code getCode() const
     {
         return code;
     }
@@ -267,11 +267,11 @@ public:
     {
         stack = DebugStackTrace::GetStack();
     }
-    virtual const char* what() const noexcept
+    virtual const char* what() const noexcept override
     {
         return "BeidConnect Exception";
     }
-    const BeidConnectException_Code getCode() const
+    BeidConnectException_Code getCode() const
     {
         return code;
     }

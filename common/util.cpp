@@ -36,12 +36,13 @@ void do_sleep(int msec) {
 
 int isEqual(const char* str1, int size1, const char* str2, int size2)
 {
-    if (size1 != size2)
+    if (size1 != size2 || size1 < 0)
         return 0;
-    if (strncmp(str1, str2, size1) == 0)
+    if (size1 == 0)
         return 1;
-    else
+    if (str1 == nullptr || str2 == nullptr)
         return 0;
+    return (memcmp(str1, str2, static_cast<size_t>(size1)) == 0) ? 1 : 0;
 }
 
 //void x_bin2hex(const unsigned char* p_bin, int l_bin, char* p_hex)
