@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __REQUEST_HANDLER__
-#define __REQUEST_HANDLER__
+#ifndef BEIDCONNECT_COMMON_REQUEST_HANDLER_HPP
+#define BEIDCONNECT_COMMON_REQUEST_HANDLER_HPP
 
 #include <iostream>
 #include <memory>

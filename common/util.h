@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __UTIL_H
-#define __UTIL_H
+#ifndef BEIDCONNECT_COMMON_UTIL_H
+#define BEIDCONNECT_COMMON_UTIL_H
 
 #include <stdio.h>
 #include <string.h>

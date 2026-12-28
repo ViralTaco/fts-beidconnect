@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __hash_h
-#define __hash_h
+#ifndef BEIDCONNECT_COMMON_HASH_H
+#define BEIDCONNECT_COMMON_HASH_H
 
 #include <cstddef>
 

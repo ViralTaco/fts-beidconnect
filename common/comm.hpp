@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __COMM_H
-#define __COMM_H
+#ifndef BEIDCONNECT_COMMON_COMM_HPP
+#define BEIDCONNECT_COMMON_COMM_HPP
 
 #include <cstdint>
 

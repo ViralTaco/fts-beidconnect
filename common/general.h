@@ -1,5 +1,5 @@
-#if !defined(__GENERAL_INC__)
-#define __GENERAL_INC__
+#if !defined(BEIDCONNECT_COMMON_GENERAL_H)
+#define BEIDCONNECT_COMMON_GENERAL_H
 
 #define RET_OK 0
 #define E_ALLOC_ERR ((unsigned int)0xB0010003)

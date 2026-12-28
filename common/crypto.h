@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef ___crypto_h____
-#define ___crypto_h____
+#ifndef BEIDCONNECT_COMMON_CRYPTO_H
+#define BEIDCONNECT_COMMON_CRYPTO_H
 
 #ifdef __cplusplus
 extern "C" {

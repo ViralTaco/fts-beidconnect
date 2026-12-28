@@ -1,13 +1,11 @@
 #pragma once
 
-#ifndef x509Util_h
-#define x509Util_h
+#ifndef BEIDCONNECT_COMMON_X509_UTIL_H
+#define BEIDCONNECT_COMMON_X509_UTIL_H
 
 #include "time.h"
 
-#ifdef _WIN32
-#define snprintf _snprintf
-#else
+#ifndef _WIN32
 #define strnicmp strncasecmp
 #endif
 

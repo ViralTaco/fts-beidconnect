@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __RUN_NATIVE_H__
-#define __RUN_NATIVE_H__
+#ifndef BEIDCONNECT_COMMON_NATIVE_HPP
+#define BEIDCONNECT_COMMON_NATIVE_HPP
                                          
 int runNative(int argc, const char * argv[]);
 

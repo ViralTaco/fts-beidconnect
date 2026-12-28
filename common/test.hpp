@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __RUN_TEST_H__
-#define __RUN_TEST_H__
+#ifndef BEIDCONNECT_COMMON_TEST_HPP
+#define BEIDCONNECT_COMMON_TEST_HPP
                                          
 int runTest(int argc, const char * argv[]);
 

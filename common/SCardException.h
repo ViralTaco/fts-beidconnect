@@ -317,8 +317,9 @@ public:
 class NotImplementedException : public std::exception
 {
 public:
-    NotImplementedException(const std::string& _Message) : std::exception(/*_Message*/)
+    NotImplementedException(const std::string& message) : std::exception()
     {
+        (void)message;
     }
     virtual const char* what() const noexcept { return "Function not yet implemented."; }
 };
@@ -326,8 +327,9 @@ public:
 class CardFileException : public std::exception
 {
 public:
-    CardFileException(const std::string& _Message) : std::exception(/*_Message*/)
+    CardFileException(const std::string& message) : std::exception()
     {
+        (void)message;
     }
     virtual char const* what() const noexcept { return "Wrong Card File."; }
 };

@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef __LOG_H
-#define __LOG_H
+#ifndef BEIDCONNECT_COMMON_LOG_HPP
+#define BEIDCONNECT_COMMON_LOG_HPP
 
 #ifndef MAX_PATH
 #define MAX_PATH          260
