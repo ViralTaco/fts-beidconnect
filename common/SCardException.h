@@ -62,7 +62,10 @@ public:
     }
     inline void log() const
     {
-        log_error("SCardException SCardResult(%08X) code(%08X) functions(%s)", SCardResult, code, stack.c_str());
+        log_error("SCardException SCardResult(%08X) code(%08X) functions(%s)",
+                  static_cast<unsigned int>(SCardResult),
+                  static_cast<unsigned int>(code),
+                  stack.c_str());
     }
     /// <summary>
     /// Map the card SW error to the error string to return to the browser extension
@@ -266,7 +269,9 @@ public:
     }
     inline void log() const
     {
-        log_error("BeidConnectException code(%08X) functions(%s)", code, stack.c_str());
+        log_error("BeidConnectException code(%08X) functions(%s)",
+                  static_cast<unsigned int>(code),
+                  stack.c_str());
     }
     /// <summary>
     /// Map the card SW error to the error string to return to the browser extension

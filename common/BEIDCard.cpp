@@ -144,7 +144,7 @@ void BEIDCard::selectKey(CardKeys pintype, const std::vector<unsigned char>& cer
 
     ret = getKeyInfo(cardcert->getRaw().data(), cardcert->getRaw().size(), &currentSelectedKeyType, &currentSelectedKeyLength);
     if (ret) {
-        log_error("E: getKeyInfo(type,size) returned %0X (%d)", ret);
+        log_error("E: getKeyInfo(type,size) returned %0lX (%ld)", ret, ret);
         throw BeidConnectException(BeidConnectException_Code::CERT_Key_Info);
     }
 
@@ -376,7 +376,7 @@ long BEIDCard::sign(const std::vector<unsigned char>& in, int hashAlgo, unsigned
         asn_clear_list(&asn1_list);
         if (ret != 0)
         {
-            log_error("asn1_encode returned 0x%08x (%d)", ret, ret);
+            log_error("asn1_encode returned 0x%08lX (%ld)", ret, ret);
             return ret;
         }
         if (l_asn1_signature)

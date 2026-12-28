@@ -90,7 +90,7 @@ std::string SignRequestHandler::process()
 
                 if (lasterror)
                 {
-                    log_error("%s: E: card->selectKey returned %d (0x%0X)", __func__, lasterror, lasterror);
+                    log_error("%s: E: card->selectKey returned %ld (0x%0lX)", __func__, lasterror, lasterror);
                     reader->disconnect();
                     continue; // try next reader to find chain
                 }
@@ -113,7 +113,7 @@ std::string SignRequestHandler::process()
                 }
                 else //if (lasterror)
                 {
-                    log_error("%s: E: card->sign returned %08X", __func__, lasterror);
+                    log_error("%s: E: card->sign returned %08lX", __func__, lasterror);
                     try
                     {
                         card->logoff();

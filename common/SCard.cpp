@@ -215,7 +215,7 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
                                   dwRdrCount );
    if ( SCARD_S_SUCCESS != lReturn )
    {
-      log_error("E: SCardGetStatusChange failed (%lx)", lReturn);
+      log_error("E: SCardGetStatusChange failed (%lx)", static_cast<unsigned long>(lReturn));
       throw BeidConnectException(BeidConnectException_Code::no_reader);
    }
    /* if something has changed, check it */
@@ -337,7 +337,7 @@ long SCard::connect()
    ret = SCardConnect(*context, name.c_str(), SCARD_SHARE_SHARED, dwPreferredProtocols/*SCARD_PROTOCOL_T1| SCARD_PROTOCOL_T0*/, &hCard, &ActiveProtocol);
 
    if (ret != SCARD_S_SUCCESS) {
-       log_error("%s: E: SCardConnect(%s) returned %08X", __func__, name.c_str(), ret);
+       log_error("%s: E: SCardConnect(%s) returned %08lX", __func__, name.c_str(), static_cast<unsigned long>(ret));
        return (ret);
    }
 
@@ -357,7 +357,7 @@ void SCard::disconnect()
       rv = SCardDisconnect(hCard, SCARD_LEAVE_CARD/*SCARD_RESET_CARD*/);
       if ( rv != SCARD_S_SUCCESS )
       {
-         log_error("E: SCardDisconnect: rv = %d\n", rv);
+         log_error("E: SCardDisconnect: rv = %ld\n", rv);
       }
       else
       {
@@ -374,7 +374,7 @@ bool SCard::isPinPad()
 
    status = getFeatures();
    if (status != SCARD_S_SUCCESS) {
-      log_error("E: getFeatures failed %0x", status);
+      log_error("E: getFeatures failed %0lx", static_cast<unsigned long>(status));
       return false;
    }
    
@@ -656,34 +656,34 @@ void SCard::verify_pinpad(unsigned char format, unsigned char PINBlock, size_t P
                    std::this_thread::sleep_for(chrono::milliseconds(200)/*200ms*/);
                    break;
                case 0x0d:
-                   log_info("I: get_key_pressed Ok", ret);
+                   log_info("I: get_key_pressed Ok");
                    // OK button
                    ScanKeyPressed = false;
                    break;
                case 0x1b:
-                   log_info("I: get_key_pressed Cancel", ret);
+                   log_info("I: get_key_pressed Cancel");
                    // Cancel button
                    ScanKeyPressed = false;
                    break;
                case 0x40:
-                   log_info("I: get_key_pressed Aborted/timeout", ret);
+                   log_info("I: get_key_pressed Aborted/timeout");
                    // Aborted/timeout
                    ScanKeyPressed = false;
                    break;
                case 0x2b:
-                   log_info("I: get_key_pressed", ret);
+                   log_info("I: get_key_pressed");
                    // 0-9
                    break;
                case 0x08:
-                   log_info("I: get_key_pressed Backspace", ret);
+                   log_info("I: get_key_pressed Backspace");
                    // Backspace
                    break;
                case 0x0a:
-                   log_info("I: get_key_pressed Clear", ret);
+                   log_info("I: get_key_pressed Clear");
                    // Clear
                    break;
                default:
-                   log_info("I: get_key_pressed Unknow", ret);
+                   log_info("I: get_key_pressed Unknow");
                    //printf("Key pressed: 0x%x\n", bRecvBuffer[0]);
                    ;
                }
