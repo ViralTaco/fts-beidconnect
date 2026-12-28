@@ -38,16 +38,12 @@ void VirtualCard::readCertificateChain(std::vector<std::shared_ptr<const CardFil
 
 void VirtualCard::selectKey(CardKeys pintype, const std::vector<unsigned char>& cert)
 {
-#define eaZyID_PROVIDES_SIGNING_CERT    0
-
-#if (eaZyID_PROVIDES_SIGNING_CERT)
-    //compare first 500 bytes with certificate we want to use to make sure we are using the correct card
-    //This should be changed to find out if we want to do an authentication or non-rep signing depending on input certificate
-    if (memcmp(buf, cert, 500) != 0) {
-        log_error("I: Virtual card does not contain the key for the requested certificate");
-        ret = -1;
+    std::shared_ptr<const CardFile> cardcert = (pintype == CardKeys::NonRep)
+        ? getFile(CardFiles::Signcert)
+        : getFile(CardFiles::Authcert);
+    if (!cardcert || cert != cardcert->getRaw()) {
+        throw BeidConnectException(BeidConnectException_Code::SRC_CERT_NOT_FOUND);
     }
-#endif
 }
 
 void VirtualCard::logon(int l_pin, char* pin)
@@ -91,9 +87,12 @@ long VirtualCard::sign(const std::vector<unsigned char>& in, int hashAlgo, unsig
         log_error("hash input has wrong length for the specified digesting algo");
         ret = E_DIGEST_LEN;
     }
+    else if (out == nullptr || l_out == nullptr || *l_out < 256 || sw == nullptr) {
+        ret = -1;
+    }
     else{
         memcpy(out, rand, 256);
-        *l_out = (unsigned int)256;
+        *l_out = 256;
         *sw = 0x9000;
 
         do_sleep(300); //virtual read time

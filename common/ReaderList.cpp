@@ -16,7 +16,7 @@ void ReaderList::listReaders()
    //  ret = P11Slot::listReaders(readers);
    
 #ifdef VIRTUAL_CARDS
-   ret = VirtualReader::listReaders(readers);
+   VirtualReader::listReaders(readers);
 #endif
 };
 
@@ -53,19 +53,21 @@ std::shared_ptr<CardReader> ReaderList::getFirstReaderWithSupportedCardType(int 
 
    //we call each type separately here to avoid searching to much, we stop as soon as a supported card has been found
    SCard::listReaders(readers);
-   return returnFirstReaderWithSupportedCardType(supportedCardTypes, size);
-
-//  ret = P11Slot::listReaders(readers);
-//   if ( (ret == 0) && ( (reader = returnFirstReaderWithSupportedCardType(supportedCardTypes, size)) ) ) {
-//      return reader;
-//   }
-   
-#ifdef VIRTUAL_CARDS
-   ret = VirtualReader::listReaders(readers);
-   if ( (ret == 0) && ( (reader = returnFirstReaderWithSupportedCardType(supportedCardTypes, size)) ) ) {
+   reader = returnFirstReaderWithSupportedCardType(supportedCardTypes, size);
+   if (reader) {
       return reader;
    }
+
+#ifdef VIRTUAL_CARDS
+   int ret = VirtualReader::listReaders(readers);
+   if (ret == 0) {
+      reader = returnFirstReaderWithSupportedCardType(supportedCardTypes, size);
+      if (reader) {
+         return reader;
+      }
+   }
 #endif
+   return nullptr;
 }
 
 std::shared_ptr<CardReader> ReaderList::returnFirstReaderWithSupportedCardType(int supportedCardTypes[], int size)

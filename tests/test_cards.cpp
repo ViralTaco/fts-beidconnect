@@ -342,7 +342,7 @@ TEST(BeidCardTest, ISSUE18_SignSupportsGeneric61xxLengthLikeP256)
 }
 
 // ISSUE-20: VirtualCard::selectKey is a no-op and never verifies the requested certificate
-BEID_BUG_TEST(VirtualCardTest, ISSUE20_VirtualCardSelectKeyRejectsMismatchedCert)
+TEST(VirtualCardTest, ISSUE20_VirtualCardSelectKeyRejectsMismatchedCert)
 {
     auto vreader = std::make_shared<VirtualReader>();
     VirtualCard vcard(vreader);
