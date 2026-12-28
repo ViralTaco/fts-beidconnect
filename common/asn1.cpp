@@ -372,24 +372,30 @@ int asn1_dec_oid(unsigned char* p_data,
 
 unsigned int asn_bitstring2ui(unsigned char* in, size_t l_in)
 {
+	if (in == nullptr || l_in <= 1)
+		// null, empty, or only unused-bits byte present
+		return 0;
+
 	unsigned int bits = 0;
+	unsigned int unused_bits = in[0];
 	unsigned char* p = in + 1;
-	int i, j;
+	size_t nbytes = l_in - 1;
+	if (nbytes > sizeof(unsigned int))
+		nbytes = sizeof(unsigned int);
 
-	if (l_in == 1)
-		//only unused bits present, all bits zero
-		return(0);
-
-	//put first bit (most left bit of first asn1 byte) in LSB of flags (unsinged int)
-	//so asn1 bytes are swapped before keeping in unsigned int
-	for (i = 0; i < (int)(l_in - 1); p++, i++)
+	// put first bit (most left bit of first asn1 byte) in LSB of flags (unsigned int)
+	for (size_t i = 0; i < nbytes; p++, i++)
 	{
-		for (j = 7; j >= 0; j--)
+		unsigned int min_bit = (i == (l_in - 2) && unused_bits < 8) ? unused_bits : 0;
+		for (int j = 7; j >= static_cast<int>(min_bit); j--)
 		{
-			bits |= ((*p >> j) & 0x01) << ((7 - j) + (i * 8));
+			unsigned int shift = static_cast<unsigned int>((7 - j) + (i * 8));
+			if (shift >= (sizeof(unsigned int) * 8))
+				return bits;
+			bits |= (static_cast<unsigned int>((*p >> j) & 0x01) << shift);
 		}
 	}
-	return(bits);
+	return bits;
 }
 
 void asn_decode_dn(unsigned char* in, unsigned int l_in, char* dn_keys[], char* dn_values[])
@@ -492,70 +498,79 @@ int get_printable_dn(ASN1_ITEM* p_dn,   //I: points to the DN struct
 	char** pp_dn, //O: contains printable DN
 	size_t* p_l_dn) //O: length of pp_dn
 {
-	int          ret;
-	char path[3];           // contains the number of dn attributes p_dn can contain
-	char* p_buf = NULL;
-	size_t          l_buf = 0;
-	size_t  ofs = 0;
-	int i, n;
+	if (p_dn == nullptr || p_dn->tag != ASN_SEQUENCE)
+		return E_ASN_ITEM_NOT_FOUND;
+
+	int ret = 0;
+	unsigned char path[3] = { 1, 0, 0 };
+	char* p_buf = nullptr;
+	size_t l_buf = 0;
+	size_t ofs = 0;
 	ASN1_ITEM setitem;
 	ASN1_ITEM item;
 	char abrv[MAX_OID_STR_SIZE];
-	size_t  l_abrv = sizeof(abrv);
+	size_t l_abrv = 0;
 
-	if (p_dn->tag != ASN_SEQUENCE)
-		return(E_ASN_ITEM_NOT_FOUND);
-
-	//look for SET elements inside the SEQUENCE
-	path[0] = 1;
-	path[1] = 0;
-
-	for (n = 1; ; n++)
+	// look for SET elements inside the SEQUENCE
+	for (unsigned int n = 1; n <= 255; n++)
 	{
-		path[0] = n;
+		path[0] = static_cast<unsigned char>(n);
+		path[1] = 0;
 
-		ret = asn1_get_item(p_dn->p_data, p_dn->l_data, path, &setitem);
+		ret = asn1_get_item(p_dn->p_data, p_dn->l_data, reinterpret_cast<const char*>(path), &setitem);
 		if (ret)
 			break;
 
 		if (setitem.tag != ASN_SET)
-			return (E_ASN_BAD_TAG);
-
-		for (i = 1;; i++)
 		{
-			path[0] = i;
+			free(p_buf);
+			return E_ASN_BAD_TAG;
+		}
+
+		for (unsigned int i = 1; i <= 255; i++)
+		{
+			path[0] = static_cast<unsigned char>(i);
 			path[1] = 0;
-			ret = asn1_get_item(setitem.p_data, setitem.l_data, path, &item);
+			ret = asn1_get_item(setitem.p_data, setitem.l_data, reinterpret_cast<const char*>(path), &item);
 			if (ret)
 				break;
 			if (item.tag == ASN_SEQUENCE)
 			{
 				path[1] = 1;
 				path[2] = 0;
-				ret = asn1_get_item(setitem.p_data, setitem.l_data, path, &item);
+				ret = asn1_get_item(setitem.p_data, setitem.l_data, reinterpret_cast<const char*>(path), &item);
 				if (ret)
 					break;
 				else if (item.tag != ASN_OID)
 					continue;
 
-				strcpy(abrv, oid2PrintableStr(item.p_data, item.l_data).c_str());
+				std::string abrv_str = oid2PrintableStr(item.p_data, item.l_data);
+				snprintf(abrv, sizeof(abrv), "%s", abrv_str.c_str());
 				l_abrv = strlen(abrv);
 
 				path[1] = 2;
 				path[2] = 0;
-				ret = asn1_get_item(setitem.p_data, setitem.l_data, path, &item);
+				ret = asn1_get_item(setitem.p_data, setitem.l_data, reinterpret_cast<const char*>(path), &item);
 				if (ret)
 					continue;
 
 				/* construct this: '/C=BE /CN="Vital Schonkeren" ...' */
-				if (memchr(item.p_data, ' ', item.l_data) != NULL)
+				bool has_space = (memchr(item.p_data, ' ', item.l_data) != nullptr);
+				size_t extra = has_space ? 4 : 2;
+				size_t new_l_buf = l_buf + l_abrv + extra + item.l_data;
+				char* new_buf = static_cast<char*>(realloc(p_buf, new_l_buf));
+				if (new_buf == nullptr)
 				{
-					l_buf += l_abrv + 4 + item.l_data;
-					if ((p_buf = (char*)realloc(p_buf, l_buf)) == NULL)
-						return(-1);
+					free(p_buf);
+					return E_ASN_ALLOC;
+				}
+				p_buf = new_buf;
+				l_buf = new_l_buf;
 
-					memcpy(p_buf + ofs, abrv, l_abrv);
-					ofs += l_abrv;
+				memcpy(p_buf + ofs, abrv, l_abrv);
+				ofs += l_abrv;
+				if (has_space)
+				{
 					memcpy(p_buf + ofs, "=\"", 2);
 					ofs += 2;
 					memcpy(p_buf + ofs, item.p_data, item.l_data);
@@ -565,37 +580,31 @@ int get_printable_dn(ASN1_ITEM* p_dn,   //I: points to the DN struct
 				}
 				else
 				{
-					l_buf += l_abrv + 2 + item.l_data;
-					if ((p_buf = (char*)realloc(p_buf, l_buf)) == NULL)
-						return(-1);
-
-					memcpy(p_buf + ofs, abrv, l_abrv);
-					ofs += l_abrv;
-					memcpy(p_buf + ofs, "=", 1);
-					ofs++;
+					p_buf[ofs++] = '=';
 					memcpy(p_buf + ofs, item.p_data, item.l_data);
 					ofs += item.l_data;
-					memcpy(p_buf + ofs, " ", 1);
-					ofs++;
+					p_buf[ofs++] = ' ';
 				}
 			}
 		}
 	}
 
-	if (l_buf && p_buf != NULL)
+	if (l_buf > 0 && p_buf != nullptr)
 	{
 		p_buf[l_buf - 1] = 0;
 	}
 
 	if (pp_dn && p_l_dn)
 	{
-		*pp_dn = (char*)p_buf;
-		*p_l_dn = l_buf - 1;  /* the last byte was reserved for a space */
+		*pp_dn = p_buf;
+		*p_l_dn = (l_buf > 0) ? (l_buf - 1) : 0;  /* the last byte was reserved for a space */
 	}
 	else
+	{
 		free(p_buf);
+	}
 
-	return(0);
+	return 0;
 }
 
 int asn1_add_item(ASN1_LIST* list, unsigned int tag, unsigned char* p_data, size_t l_data, unsigned int nsubitems)

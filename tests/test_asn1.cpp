@@ -207,7 +207,7 @@ TEST(Asn1Test, ISSUE06_DecOidRespectsMaxOidLenOne)
 }
 
 // ISSUE-07: asn_bitstring2ui >32 bits UB and get_printable_dn empty SEQUENCE underflow
-BEID_BUG_TEST(Asn1Test, ISSUE07_PrintableDnEmptySequenceReturnsZeroLength)
+TEST(Asn1Test, ISSUE07_PrintableDnEmptySequenceReturnsZeroLength)
 {
     unsigned char emptySeq[] = {0x30, 0x00};
     ASN1_ITEM dnItem{};
