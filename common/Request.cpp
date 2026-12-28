@@ -5,15 +5,12 @@
 
 std::string Request::valueForKey(std::string key)
 {
-    //   std::vector<char> getCert
+    if (!ssRequest)
+    {
+        return "";
+    }
     std::stringstream ss(ssRequest->str());
     boost::property_tree::ptree pt;
     boost::property_tree::read_json(ss, pt);
-    return (pt.get<std::string>(key));
-    //   int l_cert = base64decode_len((unsigned char*) certif.c_str());
-    //   unsigned char *cert = (unsigned char*) malloc(l_cert);
-    //   if (cert == 0) {
-    //      log_error("%s mem alloc failed for cert (%d)", __func__, l_cert);
-    //   }
-    //   l_cert = base64decode((unsigned char*)certif.c_str(), cert);
+    return pt.get<std::string>(key, "");
 }

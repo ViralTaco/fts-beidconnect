@@ -264,14 +264,14 @@ TEST_F(RequestHandlerTest, SignMapsPinAndCardErrorsEndToEnd)
 }
 
 // ISSUE-10: Missing correlationId throws uncaught ptree_bad_path in RequestHandler::post_process
-BEID_BUG_TEST_F(RequestHandlerTest, ISSUE10_MissingCorrelationIdDoesNotThrow)
+TEST_F(RequestHandlerTest, ISSUE10_MissingCorrelationIdDoesNotThrow)
 {
     auto resp = runRequest(R"({"operation":"VERSION"})");
     EXPECT_EQ(resp.get<std::string>(BeidConnect_JSON_field::result), BeidConnect_Result::OK);
 }
 
 // ISSUE-10: Malformed JSON throws uncaught ptree_bad_path in createRequestHandler
-BEID_BUG_TEST_F(RequestHandlerTest, ISSUE10_MalformedJsonDoesNotThrowUncaught)
+TEST_F(RequestHandlerTest, ISSUE10_MalformedJsonDoesNotThrowUncaught)
 {
     auto ss = std::make_shared<std::stringstream>("{not valid json");
     EXPECT_NO_THROW({

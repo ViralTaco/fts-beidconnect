@@ -18,16 +18,22 @@ std::shared_ptr<RequestHandler> RequestHandler::createRequestHandler(const std::
 
     try
     {
+        if (!ssRequest)
+        {
+            log_error("error: null request stream");
+            return nullptr;
+        }
         std::stringstream ss(ssRequest->str());
         boost::property_tree::read_json(ss, *ptreeRequestTmp);
     }
     catch (std::exception &e)
     {
         log_error("error: %s", e.what());
+        return nullptr;
     }
 
     std::shared_ptr<RequestHandler> requestHandler = nullptr;
-    std::string operation = ptreeRequestTmp->get<std::string>(BeidConnect_JSON_field::operation);
+    std::string operation = ptreeRequestTmp->get<std::string>(BeidConnect_JSON_field::operation, "");
 
     if (operation == BeidConnect_operation::VERSION)
     {
@@ -65,13 +71,13 @@ void RequestHandler::post_process(boost::property_tree::ptree &response)
 {
     if (ptreeRequest)
     {
-        std::string correlationId = ptreeRequest->get<std::string>(BeidConnect_JSON_field::correlationId);
-        if (correlationId != "")
+        std::string correlationId = ptreeRequest->get<std::string>(BeidConnect_JSON_field::correlationId, "");
+        if (!correlationId.empty())
         {
             response.put(BeidConnect_JSON_field::correlationId, correlationId);
         }
-        std::string operation = ptreeRequest->get<std::string>(BeidConnect_JSON_field::operation);
-        if (operation != "")
+        std::string operation = ptreeRequest->get<std::string>(BeidConnect_JSON_field::operation, "");
+        if (!operation.empty())
         {
             response.put(BeidConnect_JSON_field::operation, operation);
         }

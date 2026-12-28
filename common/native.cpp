@@ -30,6 +30,7 @@ int runNative(int argc, const char *argv[])
         case BECOM_Code::E_COMM_ENDREQUEST:
         {
             log_info("runNative : Close Request");
+            return 0;
         }
         case BECOM_Code::E_COMM_PARAM:
         {
@@ -41,6 +42,12 @@ int runNative(int argc, const char *argv[])
         }
 
         shared_ptr<RequestHandler> handler = RequestHandler::createRequestHandler(ssRequest);
+        if (!handler)
+        {
+            log_error("runNative : Failed to create request handler");
+            sendMessage("{\"result\":\"general_error\"}");
+            return 0;
+        }
 
         string ssResponse = handler->process();
 
