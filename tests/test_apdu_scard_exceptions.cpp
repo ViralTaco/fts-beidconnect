@@ -46,7 +46,7 @@ TEST(CardApduTest, ConstructPatchGetAndAppend)
 }
 
 // ISSUE-04: CardAPDU(ptr, len, lenBuffer) resizes then overwrites with assign(data, data + len)
-BEID_BUG_TEST(CardApduTest, ISSUE04_PointerCtorRespectsLenBuffer)
+TEST(CardApduTest, ISSUE04_PointerCtorRespectsLenBuffer)
 {
     const unsigned char prefix[] = {0x00, 0xA4, 0x02, 0x0C, 0x02};
     CardAPDU apdu(prefix, sizeof(prefix), 7);

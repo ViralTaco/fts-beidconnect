@@ -32,13 +32,19 @@ public:
     CardAPDU(){}
     CardAPDU(const unsigned char* data, size_t len, size_t lenBuffer = SIZE_MAX)
     {
-        if (lenBuffer == SIZE_MAX) lenBuffer = len;
-        APDU.resize(lenBuffer);
-        APDU.assign(data, data + len);
+        if (lenBuffer == SIZE_MAX) {
+            lenBuffer = len;
+        }
+        if (data != nullptr && len > 0) {
+            APDU.assign(data, data + len);
+        }
+        if (lenBuffer > APDU.size()) {
+            APDU.resize(lenBuffer);
+        }
     }
     CardAPDU(std::initializer_list<unsigned char> data, size_t lenBuffer = SIZE_MAX) : APDU(data)
     {
-        if (lenBuffer != SIZE_MAX) APDU.resize(lenBuffer);;
+        if (lenBuffer != SIZE_MAX) APDU.resize(lenBuffer);
     }
     /// <summary>
     /// Get the ADPU bytes.
@@ -55,16 +61,16 @@ public:
     /// <param name="value">The new value.</param>
     inline void patchAt(size_t pos, unsigned char value)
     {
-        APDU[pos] = value;
+        APDU.at(pos) = value;
     }
     /// <summary>
     /// Get a value at a specific position
     /// </summary>
     /// <param name="pos">The position where to retribe the byte value.</param>
     /// <returns>The byte value.</returns>
-    inline unsigned char getAt(size_t pos)
+    inline unsigned char getAt(size_t pos) const
     {
-        return APDU[pos];
+        return APDU.at(pos);
     }
     /// <summary>
     /// Append a byte value at the end of the ADPU.
@@ -127,7 +133,7 @@ public:
     }
     inline unsigned char getDataAtPos(size_t pos) const
     {
-        return result[pos];
+        return result.at(pos);
     }
     inline const std::vector<unsigned char>& getData() const
     {
