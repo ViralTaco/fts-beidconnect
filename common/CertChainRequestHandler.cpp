@@ -133,21 +133,7 @@ std::string CertChainRequestHandler::process()
             }
         }
     }
-    catch (SCardException& e)
-    {
-        e.log();
-        response.put(BeidConnect_JSON_field::result, e.result());
-        response.put(BeidConnect_JSON_field::resultType, e.resultType());
-        response.put(BeidConnect_JSON_field::resultRaw, e.resultRaw());
-    }
-    catch (CardException& e)
-    {
-        e.log();
-        response.put(BeidConnect_JSON_field::result, e.result());
-        response.put(BeidConnect_JSON_field::resultType, e.resultType());
-        response.put(BeidConnect_JSON_field::resultRaw, e.resultRaw());
-    }
-    catch (BeidConnectException& e)
+    catch (BeidConnectBaseException& e)
     {
         e.log();
         response.put(BeidConnect_JSON_field::result, e.result());

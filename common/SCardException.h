@@ -25,10 +25,22 @@ enum class SCardException_Code : uint32_t
 };
 
 /// <summary>
+/// Common base class for structured BeIDConnect exceptions carrying result mapping.
+/// </summary>
+class BeidConnectBaseException : public std::exception
+{
+public:
+    virtual void log() const = 0;
+    virtual const char* result() const = 0;
+    virtual const char* resultType() const = 0;
+    virtual uint32_t resultRaw() const = 0;
+};
+
+/// <summary>
 /// Exception on the card sub system.
 /// Occurs when an error appears when communicating with the card on a SCardxxx function.
 /// </summary>
-class SCardException : public std::exception
+class SCardException : public BeidConnectBaseException
 {
 private:
     LONG SCardResult = -1;
@@ -60,7 +72,7 @@ public:
     {
         return stack;
     }
-    inline void log() const
+    inline void log() const override
     {
         log_error("SCardException SCardResult(%08X) code(%08X) functions(%s)",
                   static_cast<unsigned int>(SCardResult),
@@ -71,7 +83,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Error string to return to the browser extension</returns>
-    const char* result() const
+    const char* result() const override
     {
         if (code == SCardException_Code::TransactionFail)
         {
@@ -101,7 +113,7 @@ public:
     /// Return error type to the browser extension
     /// </summary>
     /// <returns>Error type to return to the browser extension</returns>
-    const char* resultType() const
+    const char* resultType() const override
     {
         return "SCard";
     }
@@ -109,7 +121,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Raw Error code to return to the browser extension</returns>
-    const uint32_t resultRaw() const
+    uint32_t resultRaw() const override
     {
         return SCardResult;
     }
@@ -125,7 +137,7 @@ enum class CardException_Code : uint32_t
 /// Exception on the card.
 /// Occurs when an error is returned by the card. This represents the SW code returned by the card.
 /// </summary>
-class CardException : public std::exception
+class CardException : public BeidConnectBaseException
 {
 private:
     uint16_t SW;
@@ -157,7 +169,7 @@ public:
     {
         return stack;
     }
-    inline void log() const
+    inline void log() const override
     {
         log_error("CardException SW(%04X) functions(%s)", SW, stack.c_str());
     }
@@ -165,7 +177,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Error string to return to the browser extension</returns>
-    const char* result() const
+    const char* result() const override
     {
         switch (code)
         {
@@ -216,7 +228,7 @@ public:
     /// Return error type to the browser extension
     /// </summary>
     /// <returns>Error type to return to the browser extension</returns>
-    const char* resultType() const
+    const char* resultType() const override
     {
         return "Card";
     }
@@ -224,7 +236,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Raw Error code to return to the browser extension</returns>
-    const uint32_t resultRaw() const
+    uint32_t resultRaw() const override
     {
         return SW;
     }
@@ -245,7 +257,7 @@ enum class BeidConnectException_Code : uint32_t
 /// <summary>
 /// Exception on the beidConnect logic.
 /// </summary>
-class BeidConnectException : public std::exception
+class BeidConnectException : public BeidConnectBaseException
 {
 private:
     BeidConnectException_Code code = BeidConnectException_Code::Unknown;
@@ -267,7 +279,7 @@ public:
     {
         return stack;
     }
-    inline void log() const
+    inline void log() const override
     {
         log_error("BeidConnectException code(%08X) functions(%s)",
                   static_cast<unsigned int>(code),
@@ -277,7 +289,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Error string to return to the browser extension</returns>
-    const char* result() const
+    const char* result() const override
     {
         switch (code)
         {
@@ -300,7 +312,7 @@ public:
     /// Return error type to the browser extension
     /// </summary>
     /// <returns>Error type to return to the browser extension</returns>
-    const char* resultType() const
+    const char* resultType() const override
     {
         return "BeidConnect";
     }
@@ -308,7 +320,7 @@ public:
     /// Map the card SW error to the error string to return to the browser extension
     /// </summary>
     /// <returns>Raw Error code to return to the browser extension</returns>
-    const uint32_t resultRaw() const
+    uint32_t resultRaw() const override
     {
         return (uint32_t)code;
     }
