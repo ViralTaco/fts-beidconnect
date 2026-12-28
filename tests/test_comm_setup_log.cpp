@@ -202,7 +202,7 @@ TEST(CommTest, SendMessageWritesLittleEndianLengthPrefixAndPayload)
 }
 
 // ISSUE-11: readMessage spins forever in do_sleep(20) on EOF instead of returning E_COMM_ENDREQUEST
-BEID_BUG_TEST(CommTest, ISSUE11_ReadMessageExitsCleanlyOnEof)
+TEST(CommTest, ISSUE11_ReadMessageExitsCleanlyOnEof)
 {
     ScopedStdinPipe emptyPipe({});
     std::stringstream ss;

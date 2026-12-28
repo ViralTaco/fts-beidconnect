@@ -10,87 +10,127 @@
 
 using namespace std;
 
+static std::string maskPinForLog(const std::string& json)
+{
+    std::string out = json;
+    const std::string key = "\"pin\"";
+    size_t pos = out.find(key);
+    if (pos == std::string::npos)
+    {
+        return out;
+    }
+    pos += key.size();
+    while (pos < out.size() && (out[pos] == ' ' || out[pos] == '\t' || out[pos] == '\r' || out[pos] == '\n'))
+    {
+        pos++;
+    }
+    if (pos >= out.size() || out[pos] != ':')
+    {
+        return out;
+    }
+    pos++;
+    while (pos < out.size() && (out[pos] == ' ' || out[pos] == '\t' || out[pos] == '\r' || out[pos] == '\n'))
+    {
+        pos++;
+    }
+    if (pos >= out.size() || out[pos] != '"')
+    {
+        return out;
+    }
+    pos++;
+    while (pos < out.size())
+    {
+        if (out[pos] == '\\' && (pos + 1) < out.size())
+        {
+            out[pos] = '*';
+            out[pos + 1] = '*';
+            pos += 2;
+            continue;
+        }
+        if (out[pos] == '"')
+        {
+            break;
+        }
+        out[pos] = '*';
+        pos++;
+    }
+    return out;
+}
+
 BECOM_Code readMessage(std::stringstream &stream)
 {
-    int length = 0;
-    int read_char;
-    int i;
+    uint32_t length = 0;
 
-    for (i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++)
     {
-        while ((read_char = getchar()) == EOF)
+        int read_char = getchar();
+        if (read_char == EOF)
         {
-            // Check reason
             if (std::feof(stdin))
             {
-                //log_info("stdin EOF");
+                log_info("%s: stdin EOF while reading header", __func__);
+                return BECOM_Code::E_COMM_ENDREQUEST;
             }
             if (std::ferror(stdin))
             {
-                log_info("stdin error");
+                log_error("%s: stdin error while reading header", __func__);
                 return BECOM_Code::E_COMM_PARAM;
             }
-            do_sleep(20);
+            return BECOM_Code::E_COMM_ENDREQUEST;
         }
-        length = length | (read_char << i * 8);
+        length |= (static_cast<uint32_t>(static_cast<unsigned char>(read_char)) << (i * 8));
     }
 
-    // Some info on internet defines a 0 or -1 is send by the browser to gracefully stop the native Host
-    // Never go it, but we can still handle it in case of
-    // NB: official doc does not mention this.
     if (length == 0)
     {
-        log_info("%s: Request Len (%i)", __func__, length);
+        log_info("%s: Request Len (%u)", __func__, length);
         return BECOM_Code::E_COMM_ENDREQUEST;
     }
-    else if (length < 0)
-    {
-        log_info("%s: Request Len (%i)", __func__, length);
-        return BECOM_Code::E_COMM_PARAM;
-    }
 
-    // sanity check
+    // sanity check (and rejects values that would have been negative signed int)
     if (length > 10000)
     {
-        log_error("%s: message length exceeds max size (%d > 10000)", __func__, length);
+        log_error("%s: message length exceeds max size (%u > 10000)", __func__, length);
         return BECOM_Code::E_COMM_PARAM;
     }
 
-    for (i = 0; i < length; i++)
+    for (uint32_t i = 0; i < length; i++)
     {
-        read_char = getchar();
+        int read_char = getchar();
+        if (read_char == EOF)
+        {
+            log_error("%s: unexpected stdin EOF at byte %u of %u", __func__, i, length);
+            return BECOM_Code::E_COMM_PARAM;
+        }
         if (read_char != '\0')
-            stream << (unsigned char)read_char;
+        {
+            stream << static_cast<char>(static_cast<unsigned char>(read_char));
+        }
     }
 
     // Remove PIN from dump
-    std::string dumpstr = stream.str();
-    size_t len = dumpstr.length();
-    size_t pos = dumpstr.find("\"pin\":\"");
-    if (pos != string::npos)
-    {
-        pos += 7;
-        while (dumpstr[pos] != '\"' && pos < len)
-        {
-            dumpstr[pos] = '*';
-            pos++;
-        }
-    }
-    log_info("%s: Request (%i): '%s'", __func__, length, dumpstr.c_str());
+    std::string dumpstr = maskPinForLog(stream.str());
+    log_info("%s: Request (%u): '%s'", __func__, length, dumpstr.c_str());
 
     return BECOM_Code::OK;
 }
 
 void sendMessage(const std::string response)
 {
-    std::string response2 = response.substr(0, response.length() /*- 1*/);
-    size_t length = response2.length();
-    // include nullterminator here
-    uint32_t len = (uint32_t)length /*+ 1*/;
+    uint32_t len = static_cast<uint32_t>(response.length());
+    unsigned char hdr[4] = {
+        static_cast<unsigned char>(len & 0xFF),
+        static_cast<unsigned char>((len >> 8) & 0xFF),
+        static_cast<unsigned char>((len >> 16) & 0xFF),
+        static_cast<unsigned char>((len >> 24) & 0xFF)
+    };
 
-    fwrite(&len, 1, 4, stdout);
+    log_info("%s: Response (%u): '%s'", __func__, len, response.c_str());
 
-    log_info("%s: Response (%i): '%s'", __func__, len, response2.c_str());
-
-    cout << response2 << std::flush;
+    fwrite(hdr, 1, sizeof(hdr), stdout);
+    if (!response.empty())
+    {
+        fwrite(response.data(), 1, response.size(), stdout);
+    }
+    fflush(stdout);
 }
