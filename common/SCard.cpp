@@ -54,7 +54,7 @@
 #define FEATURE_CCID_ESC_COMMAND         0x13
 
 //see pcsc10_v2.01.6.pdf
-#pragma pack(1)
+#pragma pack(push, 1)
 
 #define PP_APDU_MAX_LEN  40
 
@@ -78,6 +78,8 @@ typedef struct PIN_VERIFY_STRUCTURE
    BYTE    ulDataLength[4];             // length of Data to be sent to the ICC
    BYTE    abData[PP_APDU_MAX_LEN];                // Data to send to the ICC
 } PIN_VERIFY_STRUCTURE, *PPIN_VERIFY_STRUCTURE;
+
+#pragma pack(pop)
 
 //typedef struct PIN_MODIFY_STRUCTURE
 //{
@@ -181,6 +183,11 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
    if ( SCARD_S_SUCCESS != lReturn )
    {
       log_error("%s: E: SCardListReaders returned 0x%08x", __func__, lReturn);
+#ifdef _WIN32
+      if (szReaders != NULL) SCardFreeMemory(*context, szReaders);
+#else
+      delete[] szReaders;
+#endif
       throw BeidConnectException(BeidConnectException_Code::no_reader);
    }
    
@@ -199,6 +206,11 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
    dwRdrCount = dwI;
    n_readers = (int)dwI;
    if (n_readers == 0){
+#ifdef _WIN32
+       SCardFreeMemory(*context, szReaders);
+#else
+       delete[] szReaders;
+#endif
        throw BeidConnectException(BeidConnectException_Code::no_reader);
    }
    
@@ -216,6 +228,11 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
    if ( SCARD_S_SUCCESS != lReturn )
    {
       log_error("E: SCardGetStatusChange failed (%lx)", static_cast<unsigned long>(lReturn));
+#ifdef _WIN32
+      SCardFreeMemory(*context, szReaders);
+#else
+      delete[] szReaders;
+#endif
       throw BeidConnectException(BeidConnectException_Code::no_reader);
    }
    /* if something has changed, check it */
@@ -249,7 +266,7 @@ void SCard::listReaders(std::vector<std::shared_ptr<CardReader>>& readers)
 #endif
 }
 int getProtocol(const unsigned char* in, const size_t size) {
-    if (!in || size <= 0) return SCARD_PROTOCOL_T0;
+    if (!in || size < 2) return SCARD_PROTOCOL_T0;
 
     const unsigned char* p = in + 1; // skip 3B TS byte
     int protocol = SCARD_PROTOCOL_T0;
@@ -398,7 +415,10 @@ CardAPDUResponse SCard::apdu(const CardAPDU& apdu)
 
 unsigned int load_int4(unsigned char *x)
 {
-   return((x[0] << 24) + (x[1] << 16) + (x[2] << 8) + x[3]);
+   return (static_cast<unsigned int>(x[0]) << 24) |
+          (static_cast<unsigned int>(x[1]) << 16) |
+          (static_cast<unsigned int>(x[2]) << 8) |
+          static_cast<unsigned int>(x[3]);
 }
 
 unsigned long change_endian(unsigned long a)
@@ -439,7 +459,7 @@ bool SCard::getPPDUFeatures()
                     cmds.modify_pin_start = r.getDataAtPos(i);
                     m_bCanUsePPDU = true;
                     break;
-                case FEATURE_MODIFY_PIN_FINISH: cmds.modify_pin_start = r.getDataAtPos(i); break;
+                case FEATURE_MODIFY_PIN_FINISH: cmds.modify_pin_finish = r.getDataAtPos(i); break;
                 case FEATURE_VERIFY_PIN_START:
                     cmds.verify_pin_start = r.getDataAtPos(i);
                     m_bCanUsePPDU = true;
@@ -503,7 +523,7 @@ long SCard::getFeatures()
                     case FEATURE_VERIFY_PIN_START:         cmds.verify_pin_start = load_int4(p + 2); break;
                     case FEATURE_VERIFY_PIN_FINISH:        cmds.verify_pin_finish = load_int4(p + 2); break;
                     case FEATURE_MODIFY_PIN_START:         cmds.modify_pin_start = load_int4(p + 2); break;
-                    case FEATURE_MODIFY_PIN_FINISH:        cmds.modify_pin_start = load_int4(p + 2); break;
+                    case FEATURE_MODIFY_PIN_FINISH:        cmds.modify_pin_finish = load_int4(p + 2); break;
                     case FEATURE_GET_KEY_PRESSED:          cmds.get_key_pressed = load_int4(p + 2); break;
                     case FEATURE_VERIFY_PIN_DIRECT:        cmds.verify_pin_direct = load_int4(p + 2); break;
                     case FEATURE_MODIFY_PIN_DIRECT:        cmds.modify_pin_direct = load_int4(p + 2); break;
@@ -620,6 +640,10 @@ void SCard::verify_pinpad(unsigned char format, unsigned char PINBlock, size_t P
    pin_verify.bTeoPrologue[0] = 0x00;
    pin_verify.bTeoPrologue[1] = 0x00;
    pin_verify.bTeoPrologue[2] = 0x00;
+   if (l_pinAPDU > PP_APDU_MAX_LEN) {
+       log_error("E: pinAPDU exceeds max length (%zu > %d)", l_pinAPDU, PP_APDU_MAX_LEN);
+       throw BeidConnectException(BeidConnectException_Code::Unknown);
+   }
    ToUchar4(l_pinAPDU, pin_verify.ulDataLength);
    memcpy(pin_verify.abData, pinAPDU, l_pinAPDU);
    send_buf_len = sizeof(PIN_VERIFY_STRUCTURE) + (DWORD)l_pinAPDU - PP_APDU_MAX_LEN;	/* -PP_APDU_MAX_LEN because PIN_VERIFY_STRUCTURE contains the PP_APDU_MAX_LEN byte of abData[] */
@@ -633,6 +657,7 @@ void SCard::verify_pinpad(unsigned char format, unsigned char PINBlock, size_t P
                log_error("E: scardControl returned 0x%08x\n", ret);
                throw SCardException(ret);
            }
+           // Fall through to common SW extraction and error mapping below
        }
        else {
            log_info("I: verify_pin_start SCardControl");
@@ -705,8 +730,8 @@ void SCard::verify_pinpad(unsigned char format, unsigned char PINBlock, size_t P
                log_error("E: scardControl verify_pin_finish returned 0x%04x\n", *sw);
                throw CardException(*sw);
            }
+           return;
        }
-       return;
    }
    else
    {

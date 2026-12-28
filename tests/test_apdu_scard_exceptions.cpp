@@ -130,7 +130,7 @@ TEST(SCardHelpersTest, GetProtocolParsesT0AndT1Atrs)
 }
 
 // ISSUE-19: getProtocol reads in[1] out-of-bounds when size == 1
-BEID_BUG_TEST(SCardHelpersTest, ISSUE19_GetProtocolSingleByteAtrDoesNotReadOob)
+TEST(SCardHelpersTest, ISSUE19_GetProtocolSingleByteAtrDoesNotReadOob)
 {
     const unsigned char oneByte[] = {0x3B};
     EXPECT_EQ(getProtocol(oneByte, 1), SCARD_PROTOCOL_T0);
@@ -155,7 +155,7 @@ TEST(SCardHelpersTest, LoadIntAndEndianHelpers)
 }
 
 // ISSUE-19: load_int4 performs signed int shift (x[0] << 24) UB when x[0] >= 0x80
-BEID_BUG_TEST(SCardHelpersTest, ISSUE19_LoadInt4HighBitSet)
+TEST(SCardHelpersTest, ISSUE19_LoadInt4HighBitSet)
 {
     unsigned char highBit[] = {0x80, 0x10, 0x00, 0x01};
     EXPECT_EQ(load_int4(highBit), 0x80100001u);
