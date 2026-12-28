@@ -33,7 +33,7 @@ constexpr CARD_TYPE cardTypeTable[11] = {
 { "3B989440FFA503010101AD1310",              "BEID",           CARD_TYPE_BEID,         PROTOCOL_T0 },
 { "3B9895400AA507010101AD1320",              "BEID",           CARD_TYPE_BEID,         PROTOCOL_T0 },
 { "3B989540FFD000480101AD1321",              "BEID",           CARD_TYPE_BEID,         PROTOCOL_T0 },
-{ "3B7F96000080318065B085040120120FFF829000","BEID",           CARD_TYPE_BEID,         PROTOCOL_T1 },
+{ "3B7F96000080318065B085040120120FFF829000","BEID",           CARD_TYPE_BEID,         PROTOCOL_T0 },
 { "3BD218008131FE58C90316",                  "PKCS15",         CARD_TYPE_PKCS15,       PROTOCOL_T1 },
 { "pkcs11",                                  "PKCS11",         CARD_TYPE_PKCS11,       PROTOCOL_T1 },
 { nullptr,                                   nullptr,          0,                      0           },
