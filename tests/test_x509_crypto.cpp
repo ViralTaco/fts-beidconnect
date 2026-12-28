@@ -106,7 +106,7 @@ TEST(CryptoTest, VerifySignatureValidatesSelfSignedRootCertificate)
 }
 
 // ISSUE-15: verifySignature does not check hashalg == nullptr or unknown digest or negative l_cert
-BEID_BUG_TEST(CryptoTest, ISSUE15_VerifySignatureRejectsNullOrUnknownDigest)
+TEST(CryptoTest, ISSUE15_VerifySignatureRejectsNullOrUnknownDigest)
 {
     auto cert = beidtest::decodeUnpaddedDer(beidtest::kRsaRootCertB64);
     unsigned char data[4] = {1, 2, 3, 4};

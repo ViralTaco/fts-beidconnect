@@ -21,9 +21,8 @@
 #define LOG_FAIL_IF(cond, msg, rv) if((cond)) { log_error(msg); ret = rv; goto cleanup; }
 
 #include <openssl/x509v3.h>
-#define OPENSSL_NO_ENGINE 1
 #ifndef OPENSSL_NO_ENGINE
-# include <openssl/engine.h>
+#define OPENSSL_NO_ENGINE 1
 #endif
 
 #ifdef __APPLE__
@@ -37,12 +36,16 @@ int verifySignature(unsigned char *plain, unsigned int l_plain, const char *hash
    EVP_MD_CTX *mdctx = NULL;
    EVP_PKEY_CTX *pctx = NULL;
    int ret = 0;
-   const EVP_MD *md = EVP_get_digestbyname(hashalg);
+   const EVP_MD *md = NULL;
 
+   LOG_FAIL_IF((plain == NULL || cert == NULL || l_cert <= 0 || signature == NULL || l_signature == 0 || hashalg == NULL), "Invalid verifySignature arguments", -1);
+   md = EVP_get_digestbyname(hashalg);
+   LOG_FAIL_IF((md == NULL), "Unknown digest algorithm", -1);
    LOG_FAIL_IF((d2i_X509(&x509, &cert, l_cert) == NULL), "Certificate cannot be parsed", -1);
    pkey = X509_get0_pubkey(x509);
    LOG_FAIL_IF((pkey == NULL), "Could not parse public key from certificate", -1);
    mdctx = EVP_MD_CTX_new();
+   LOG_FAIL_IF((mdctx == NULL), "Could not allocate verification context", -1);
    LOG_FAIL_IF((EVP_DigestVerifyInit(mdctx, &pctx, md, NULL, pkey) != 1), "Could not initialize verification context", -1);
    LOG_FAIL_IF((EVP_DigestVerifyUpdate(mdctx, plain, l_plain) != 1), "Could not read signed data", -1);
    LOG_FAIL_IF((EVP_DigestVerifyFinal(mdctx, signature, l_signature) != 1), "Could not verify signature", -1);
@@ -58,7 +61,14 @@ cleanup:
 #include "x509Util.h"
 int verifySignature(unsigned char *plain, unsigned int l_plain, const char *hashalg, const unsigned char *cert, int l_cert, unsigned char *signature, unsigned l_signature)
 {
-   //server will validate the signature...
-   return 0;
+   (void)plain;
+   (void)l_plain;
+   (void)hashalg;
+   (void)cert;
+   (void)l_cert;
+   (void)signature;
+   (void)l_signature;
+   // Fail closed when OpenSSL is not compiled in
+   return -1;
 }
 #endif
